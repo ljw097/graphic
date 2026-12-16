@@ -217,7 +217,7 @@
   <div class="adm">
     <header class="head">
       <div class="title">
-        <b>운영자 화면</b>
+        <h1 class="ttl">운영자 화면</h1>
         {#if ev}
           <span class="badge {ev.phase}">{PHASE_NAMES[ev.phase] ?? ev.phase}</span>
           <span class="num">{timeText}</span>
@@ -235,7 +235,7 @@
 
     <nav class="tabs">
       {#each TABS as [k, name]}
-        <button class:on={tab === k} onclick={() => (tab = k)}>
+        <button class:on={tab === k} aria-pressed={tab === k} onclick={() => (tab = k)}>
           {name}{#if k === 'alerts' && dash?.alerts}<span class="count">{dash.alerts}</span>{/if}
         </button>
       {/each}
@@ -659,6 +659,10 @@
     font-size: 22px;
     margin: 0;
   }
+  /* 로그인 뒤 머리글: 예전 굵은 글자 크기 그대로 */
+  h1.ttl {
+    font-size: inherit;
+  }
   h2 {
     font-size: 17px;
     margin: 0 0 10px;
@@ -715,7 +719,7 @@
   .count {
     margin-left: 6px;
     background: var(--danger);
-    color: #fff;
+    color: var(--on-color);
     border-radius: 999px;
     padding: 0 7px;
     font-size: 12px;
@@ -731,11 +735,11 @@
   }
   .msg.ok {
     background: var(--success);
-    color: #fff;
+    color: var(--on-color);
   }
   .msg.err {
     background: var(--danger);
-    color: #fff;
+    color: var(--on-color);
   }
   main {
     display: flex;
@@ -860,18 +864,18 @@
   }
   .badge.open {
     background: var(--success);
-    color: #fff;
+    color: var(--on-color);
     border-color: transparent;
   }
   .badge.closing,
   .badge.warn {
     background: var(--warn);
-    color: #fff;
+    color: var(--on-warn);
     border-color: transparent;
   }
   .badge.closed {
     background: var(--text-sub);
-    color: #fff;
+    color: var(--bg);
   }
   button,
   input,
