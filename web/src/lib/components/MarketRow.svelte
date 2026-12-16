@@ -21,9 +21,9 @@
     {/if}
     <span class="meta t-micro">
       {#if t.halted}<span class="pill">점검 중</span>
-      {:else if vi}<span class="pill">잠깐 쉬는 중 {mss(vi)}</span>
-      {:else if t.atHigh}<span class="pill">이번 시간 최고</span>
-      {:else if t.atLow}<span class="pill">이번 시간 최저</span>
+      {:else if vi}<span class="pill">VI {mss(vi)}</span>
+      {:else if t.atHigh}<span class="pill">상한가</span>
+      {:else if t.atLow}<span class="pill">하한가</span>
       {:else if t.noTrade}<span class="sub">거래 없음</span>
       {:else}<span class="num {t.changePct > 0 ? 'up' : t.changePct < 0 ? 'down' : 'sub'}">{t.changePct > 0 ? '▲' : t.changePct < 0 ? '▼' : '–'} {(Math.abs(t.changePct) * 100).toFixed(1)}%</span>{/if}
     </span>

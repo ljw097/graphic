@@ -171,9 +171,9 @@
       haptic(15);
       const o = r.order;
       if (o.status === 'filled') toast(`+${level} 카드 ${o.filled}장을 ${side === 'buy' ? '샀어요' : '팔았어요'} · 평균 ${gold(o.avgPrice)}`, 'success');
-      else if (o.filled > 0) toast(`${o.filled}장 체결, 나머지 ${o.qty - o.filled}장은 ${o.status === 'open' ? '줄 서서 기다려요' : '취소됐어요'}`, 'success');
-      else if (o.status === 'pending') toast('개장 경매에 예약했어요', 'success');
-      else if (o.status === 'open') toast('주문을 걸어 뒀어요. 맞는 상대가 나오면 체결돼요', 'success');
+      else if (o.filled > 0) toast(`${o.filled}장 체결, 나머지 ${o.qty - o.filled}장은 ${o.status === 'open' ? '미체결로 남아 있어요' : '취소됐어요'}`, 'success');
+      else if (o.status === 'pending') toast('개장 경매에 주문을 넣었어요', 'success');
+      else if (o.status === 'open') toast('지정가 주문을 냈어요. 가격이 맞으면 체결돼요', 'success');
       else toast('맞는 상대가 없어서 체결되지 않았어요');
       sheet = false;
       loadMine().catch(() => {});
@@ -217,12 +217,12 @@
           <div class="t-display num"><Price price={t.price} flash={t.flash} flashKey={t.flashAt} muted={t.noTrade} /></div>
         {/if}
         <div class="t-caption num {dir(t.changePct)}">
-          {pct(t.changePct)} <span class="sub">이번 시간 시작 {won(t.ref)} G 대비</span>
+          {pct(t.changePct)} <span class="sub">기준가 {won(t.ref)} G 대비</span>
         </div>
-        <div class="t-micro sub num">이번 시간 가능 범위 {won(t.bandLo)} ~ {won(t.bandHi)} G <Hint text="한 시간 동안 시작 가격의 ±30% 안에서만 거래할 수 있어요. 매시 정각에 새로 정해져요." /></div>
+        <div class="t-micro sub num">가격 제한 범위 {won(t.bandLo)} ~ {won(t.bandHi)} G <Hint text="기준가의 ±30% 안에서만 거래할 수 있어요. 기준가는 매시 정각에 새로 정해져요." /></div>
       </div>
     </section>
-    {#if vi}<div class="card warn t-caption">가격이 너무 빨리 움직여서 {mss(vi)} 동안 쉬어요. 이때 낸 주문은 쉬는 시간이 끝날 때 한 번에 체결돼요.</div>{/if}
+    {#if vi}<div class="card warn t-caption">VI 발동: 가격이 너무 빨리 움직여 {mss(vi)} 동안 거래를 멈춰요. 그동안 낸 지정가 주문은 VI가 풀릴 때 한 가격에 체결돼요.</div>{/if}
     {#if t.halted}<div class="card warn t-caption">운영자가 이 카드 거래를 잠시 멈췄어요.</div>{/if}
   {/if}
 
@@ -248,15 +248,15 @@
   {#if held > 0}
     <section class="card mine t-body">
       <div class="between"><span class="sub">내가 가진 카드</span><span class="num">{held}장{app.bal?.cardsRes[level] ? ` (주문에 묶임 ${app.bal.cardsRes[level]})` : ''}</span></div>
-      <div class="between"><span class="sub">지금 가치</span><span class="num">{gold(held * (t?.valuation ?? 0))}</span></div>
-      {#if avgCost}<div class="between"><span class="sub">평균 들인 값</span><span class="num">{gold(avgCost)}</span></div>{/if}
-      {#if level < 20}<a class="t-caption link" href="/workshop?level={level}">이 카드 강화하러 가기 ›</a>{/if}
+      <div class="between"><span class="sub">평가액</span><span class="num">{gold(held * (t?.valuation ?? 0))}</span></div>
+      {#if avgCost}<div class="between"><span class="sub">평균 단가</span><span class="num">{gold(avgCost)}</span></div>{/if}
+      {#if level < 20}<a class="t-caption link" href="/workshop?level={level}">이 카드 강화하기 ›</a>{/if}
     </section>
   {/if}
 
   {#if myOrders.length}
     <section class="card">
-      <div class="t-caption sub">기다리는 내 주문{frozen ? ' · 마감 1분 전이라 취소할 수 없어요' : ''}</div>
+      <div class="t-caption sub">내 미체결 주문{frozen ? ' · 마감 1분 전이라 취소할 수 없어요' : ''}</div>
       {#each myOrders as o (o.id)}
         <div class="between t-caption order">
           <span class={o.side === 'buy' ? 'up' : 'down'}>{o.side === 'buy' ? '매수' : '매도'}</span>
@@ -269,21 +269,21 @@
 
   <div class="two">
     <section class="card book">
-      <div class="between t-caption sub"><span>줄 선 가격</span><Hint text="위 빨간 줄은 팔려는 사람, 아래 초록 줄은 사려는 사람이에요. 가격을 누르면 그 가격으로 주문을 시작해요." /></div>
+      <div class="between t-caption sub"><span>호가</span><Hint text="위쪽은 매도 호가, 아래쪽은 매수 호가예요. 가격을 누르면 그 가격으로 지정가 주문을 시작해요." /></div>
       {#each [...book.asks].reverse() as [p, q] (p)}
         <button class="lvl ask" onclick={() => openSheet('buy', p)}>
           <span class="bar" style:width="{(q / maxQ) * 100}%"></span>
           <span class="num down">{won(p)}</span><span class="num">{q}</span>{#if book.mine.includes(p)}<span class="me">내 주문</span>{/if}
         </button>
       {/each}
-      <div class="mid t-micro sub num">{t?.ask && t?.bid ? `차이 ${won(t.ask - t.bid)} G` : '—'}</div>
+      <div class="mid t-micro sub num">{t?.ask && t?.bid ? `호가 차이 ${won(t.ask - t.bid)} G` : '—'}</div>
       {#each book.bids as [p, q] (p)}
         <button class="lvl bid" onclick={() => openSheet('sell', p)}>
           <span class="bar" style:width="{(q / maxQ) * 100}%"></span>
           <span class="num up">{won(p)}</span><span class="num">{q}</span>{#if book.mine.includes(p)}<span class="me">내 주문</span>{/if}
         </button>
       {/each}
-      {#if !book.asks.length && !book.bids.length}<div class="t-caption sub">줄 선 사람이 없어요</div>{/if}
+      {#if !book.asks.length && !book.bids.length}<div class="t-caption sub">호가가 없어요</div>{/if}
     </section>
 
     <section class="card trades">
@@ -320,10 +320,10 @@
       <button class:on={side === 'sell'} onclick={() => (side = 'sell')}>매도</button>
     </div>
     <div class="seg">
-      <button class:on={type === 'market'} disabled={!canMarket} onclick={() => (type = 'market')}>지금 바로</button>
-      <button class:on={type === 'limit'} onclick={() => (type = 'limit')}>가격 정해서 예약</button>
+      <button class:on={type === 'market'} disabled={!canMarket} onclick={() => (type = 'market')}>시장가</button>
+      <button class:on={type === 'limit'} onclick={() => (type = 'limit')}>지정가</button>
     </div>
-    {#if !canMarket && ph !== 'closed'}<div class="t-micro sub">{ph === 'lobby' ? '개장 전에는 예약만 할 수 있어요. 개장 순간 한 번에 체결돼요.' : ph === 'closing' ? '마감 경매 중에는 예약만 할 수 있어요.' : '지금은 예약만 할 수 있어요.'}</div>{/if}
+    {#if !canMarket && ph !== 'closed'}<div class="t-micro sub">{ph === 'lobby' ? '개장 전에는 지정가 주문만 낼 수 있어요. 개장 순간 한 가격에 체결돼요.' : ph === 'closing' ? '마감 경매 중에는 지정가 주문만 낼 수 있어요.' : '지금은 지정가 주문만 낼 수 있어요.'}</div>{/if}
 
     {#if type === 'limit'}
       <label class="field">
@@ -334,7 +334,7 @@
           <button onclick={() => (price = stepTick(price, 1))} aria-label="한 단위 올리기">+</button>
         </span>
         {#if offTick}<span class="t-micro danger">{won(tickSize(price))} G 단위로 정해 주세요 <button class="link" onclick={() => (price = roundTick(price))}>맞추기</button></span>{/if}
-        {#if outBand && t}<span class="t-micro danger">이번 시간에는 {won(t.bandLo)}~{won(t.bandHi)} G 사이만 가능해요</span>{/if}
+        {#if outBand && t}<span class="t-micro danger">가격 제한 범위({won(t.bandLo)}~{won(t.bandHi)} G)를 벗어났어요</span>{/if}
       </label>
     {/if}
 
@@ -363,7 +363,7 @@
     <div class="card calc t-body">
       {#if type === 'market'}
         {#if !quote}<div class="sub t-caption">계산 중…</div>
-        {:else if quote.fillable < 1}<div class="danger t-caption">{side === 'buy' ? '지금은 파는 사람이 없어요' : '지금은 사는 사람이 없어요'}. 가격을 정해서 예약해 보세요.</div>
+        {:else if quote.fillable < 1}<div class="danger t-caption">{side === 'buy' ? '지금은 매도 호가가 없어요' : '지금은 매수 호가가 없어요'}. 지정가 주문을 내 보세요.</div>
         {:else}
           <div class="between"><span class="sub">예상 평균 가격</span><span class="num">{gold(quote.avgPrice)}</span></div>
           {#if quote.fillable < qty}<div class="t-micro warnc">{quote.fillable}장만 바로 체결돼요. 나머지는 취소돼요.</div>{/if}
@@ -373,7 +373,7 @@
       {:else}
         <div class="between"><span class="sub">금액</span><span class="num">{gold(limitCalc.amount)}</span></div>
         <div class="between"><span class="sub">수수료</span><span class="num">{gold(limitCalc.fee)}</span></div>
-        <div class="between"><b>{side === 'buy' ? '묶어 둘 금액' : '받을 금액'}</b><b class="num">{gold(limitCalc.total)}</b></div>
+        <div class="between"><b>{side === 'buy' ? '묶이는 금액' : '받을 금액'}</b><b class="num">{gold(limitCalc.total)}</b></div>
       {/if}
       {#if shortGold}<div class="t-micro danger">골드가 부족해요 (쓸 수 있는 골드 {gold(app.bal?.gold)})</div>{/if}
       {#if shortCards}<div class="t-micro danger">팔 수 있는 카드는 {available(level)}장이에요</div>{/if}
@@ -381,7 +381,7 @@
 
     {#if big && !invalid}<div class="t-caption warnc">총자산의 {Math.round(bigRatio * 100)}%에 해당하는 큰 주문이에요. 주문 전에 한 번 더 확인할게요.</div>{/if}
     <Button kind={side === 'buy' ? 'up' : 'down'} busy={submitting} disabled={invalid} onclick={() => submit()}>
-      {type === 'market' ? (side === 'buy' ? '지금 매수' : '지금 매도') : side === 'buy' ? '매수 예약' : '매도 예약'}
+      {type === 'market' ? (side === 'buy' ? '시장가 매수' : '시장가 매도') : side === 'buy' ? '지정가 매수' : '지정가 매도'}
     </Button>
   </div>
 </Sheet>
@@ -399,7 +399,7 @@
   <p class="big-lead">이 주문 금액은 총자산의 <b class="num">{Math.round(bigRatio * 100)}%</b>예요.</p>
   <div class="card surface big-sum">
     <div class="between"><span class="sub">주문</span><b>+{level} 카드 {qty}장 {side === 'buy' ? '매수' : '매도'}</b></div>
-    <div class="between"><span class="sub">방식</span><span>{type === 'market' ? '지금 바로 (시장가)' : `${gold(price)}에 예약`}</span></div>
+    <div class="between"><span class="sub">방식</span><span>{type === 'market' ? '시장가' : `지정가 ${gold(price)}`}</span></div>
     {#if type === 'market' && quote}<div class="between"><span class="sub">예상 평균 가격</span><span class="num">{gold(quote.avgPrice)}</span></div>{/if}
     <div class="between"><span class="sub">{side === 'buy' ? '내는 금액' : '받는 금액'} (수수료 포함)</span><b class="num">{gold(totalNow)}</b></div>
     <div class="between"><span class="sub">내 총자산</span><span class="num">{gold(app.bal?.total)}</span></div>

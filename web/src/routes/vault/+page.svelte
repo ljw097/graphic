@@ -53,11 +53,11 @@
     dealerBusy = true;
     try {
       const r = await api('/workshop/dealer', { method: 'POST', body: { qty: dealerQty }, key: true });
-      toast(`+0 카드 ${r.sold}장을 납품했어요 · +${gold(r.gold)}`, 'success');
+      toast(`+0 카드 ${r.sold}장을 매입상에 팔았어요 · +${gold(r.gold)}`, 'success');
       dealerOpen = false;
       loadInv();
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : '납품하지 못했어요', 'error');
+      toast(e instanceof ApiError ? e.message : '팔지 못했어요', 'error');
     } finally {
       dealerBusy = false;
     }
@@ -75,7 +75,7 @@
   {#if tab === 'cards'}
     {#if inv}
       <div class="card between">
-        <span class="t-caption sub">카드 가치 합계 <Hint text="카드마다 최근 거래 가격 등으로 정한 가치(평가 가격) × 수량의 합이에요. 실제로 팔 때 받는 금액과는 다를 수 있어요." /></span>
+        <span class="t-caption sub">카드 평가액 <Hint text="카드마다 최근 거래 가격 등으로 정한 평가가 × 수량의 합이에요. 실제로 매도할 때 받는 금액과는 다를 수 있어요." /></span>
         <span class="t-headline num">{gold(inv.total)}</span>
       </div>
       <div class="grid">
@@ -87,7 +87,7 @@
             {#if it.reserved}<span class="t-micro sub">주문에 묶임 {it.reserved}</span>{/if}
           </button>
         {:else}
-          <div class="t-caption sub empty">카드가 없어요. 작업실에서 +0 카드를 조립해 보세요.</div>
+          <div class="t-caption sub empty">카드가 없어요. 강화 탭에서 +0 카드를 조립해 보세요.</div>
         {/each}
       </div>
 
@@ -97,7 +97,7 @@
           <span class="t-caption sub num">남은 한도 {won(inv.dealerLeft)}장</span>
         </div>
         <div class="t-caption sub">+0 카드 1장 = {inv.dealerPrice} G</div>
-        <Button ghost small disabled={!zero || !inv.dealerLeft || app.event?.phase !== 'open'} onclick={() => ((dealerQty = Math.min(zero, inv!.dealerLeft) || 1), (dealerOpen = true))}>+0 카드 납품하기</Button>
+        <Button ghost small disabled={!zero || !inv.dealerLeft || app.event?.phase !== 'open'} onclick={() => ((dealerQty = Math.min(zero, inv!.dealerLeft) || 1), (dealerOpen = true))}>+0 카드 매입상에 팔기</Button>
       </div>
     {:else}
       <div class="grid">{#each Array(6) as _}<div class="cell skeleton" style="height:150px"></div>{/each}</div>
@@ -105,7 +105,7 @@
   {:else}
     <div class="card t-caption sub">
       시도 {logs.length}{logsNext !== null ? '+' : ''}번 · 성공 {ok}번
-      {#if !closed}<br />이벤트가 끝나면 비밀 씨앗이 공개되고, 각 기록의 결과를 직접 검증할 수 있어요.{/if}
+      {#if !closed}<br />이벤트가 끝나면 서버 시드가 공개되고, 각 기록의 결과를 직접 검증할 수 있어요.{/if}
     </div>
     <div class="logs">
       {#each logs as l (l.rollId)}
@@ -128,10 +128,10 @@
       <div class="center"><CardGlyph level={picked.level} width={180} /></div>
       <div class="t-body info">
         <div class="between"><span class="sub">가진 수량</span><span class="num">{picked.qty}장 {picked.reserved ? `(주문에 묶임 ${picked.reserved})` : ''}</span></div>
-        <div class="between"><span class="sub">한 장 가치</span><span class="num">{gold(picked.valuation)}</span></div>
-        <div class="between"><span class="sub">지금 바로 팔면 (한 장)</span><span class="num">{picked.sellNow ? gold(picked.sellNow) : '사는 사람이 없어요'}</span></div>
+        <div class="between"><span class="sub">평가가 (한 장)</span><span class="num">{gold(picked.valuation)}</span></div>
+        <div class="between"><span class="sub">지금 매도하면 (한 장)</span><span class="num">{picked.sellNow ? gold(picked.sellNow) : '매수 호가가 없어요'}</span></div>
         {#if picked.avgCost}
-          <div class="between"><span class="sub">평균 들인 값</span><span class="num">{gold(picked.avgCost)} <span class="t-micro {dir(picked.valuation / picked.avgCost - 1)}">{pct(picked.valuation / picked.avgCost - 1)}</span></span></div>
+          <div class="between"><span class="sub">평균 단가</span><span class="num">{gold(picked.avgCost)} <span class="t-micro {dir(picked.valuation / picked.avgCost - 1)}">{pct(picked.valuation / picked.avgCost - 1)}</span></span></div>
         {/if}
       </div>
       <div class="row btns">
@@ -143,7 +143,7 @@
   {/if}
 </Sheet>
 
-<Sheet bind:open={dealerOpen} title="중고 매입상에 납품">
+<Sheet bind:open={dealerOpen} title="중고 매입상에 팔기">
   <div class="stack">
     <div class="t-caption sub">+0 카드를 한 장에 {inv?.dealerPrice ?? 50} G에 팔아요. 되돌릴 수 없어요.</div>
     <div class="stepper">
@@ -152,7 +152,7 @@
       <button onclick={() => (dealerQty = Math.min(zero, inv?.dealerLeft ?? 0, dealerQty + 1))} aria-label="한 장 더하기">+</button>
     </div>
     <div class="between t-body"><span class="sub">받는 골드</span><b class="num">{gold(dealerQty * (inv?.dealerPrice ?? 50))}</b></div>
-    <Button busy={dealerBusy} disabled={dealerQty < 1 || dealerQty > zero || dealerQty > (inv?.dealerLeft ?? 0)} onclick={sellDealer}>{dealerQty}장 납품하기</Button>
+    <Button busy={dealerBusy} disabled={dealerQty < 1 || dealerQty > zero || dealerQty > (inv?.dealerLeft ?? 0)} onclick={sellDealer}>{dealerQty}장 팔기</Button>
   </div>
 </Sheet>
 

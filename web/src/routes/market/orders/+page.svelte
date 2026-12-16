@@ -13,11 +13,11 @@
   const frozen = $derived((app.now, cancelFrozen()));
 
   const STATUS: Record<string, string> = {
-    open: '기다리는 중',
-    pending: '개장 경매 예약',
-    filled: '모두 체결',
+    open: '미체결',
+    pending: '개장 경매 대기',
+    filled: '체결 완료',
     cancelled: '취소됨',
-    expired: '기간 지남',
+    expired: '기간 만료',
     rejected: '거절됨',
   };
 
@@ -65,8 +65,8 @@
     <h1 class="t-title">내 주문</h1>
   </header>
   <div class="seg">
-    <button class:on={tab === 'open'} onclick={() => (tab = 'open')}>기다리는 주문</button>
-    <button class:on={tab === 'done'} onclick={() => (tab = 'done')}>끝난 주문</button>
+    <button class:on={tab === 'open'} onclick={() => (tab = 'open')}>미체결 주문</button>
+    <button class:on={tab === 'done'} onclick={() => (tab = 'done')}>완료된 주문</button>
     <button class:on={tab === 'fills'} onclick={() => (tab = 'fills')}>체결 내역</button>
   </div>
 
@@ -88,7 +88,7 @@
             {#if tab === 'fills'}
               <span class="num">{won(o.price)} G × {o.qty}</span>
             {:else}
-              <span class="num">{o.type === 'market' ? '지금 바로' : `${won(o.price)} G`} × {o.qty}</span>
+              <span class="num">{o.type === 'market' ? '시장가' : `${won(o.price)} G`} × {o.qty}</span>
             {/if}
           </span>
           <span class="t-micro sub num">
@@ -108,7 +108,7 @@
         {/if}
       </a>
     {:else}
-      <div class="t-caption sub empty">{loading ? '불러오는 중…' : tab === 'open' ? '기다리는 주문이 없어요' : '아직 내역이 없어요'}</div>
+      <div class="t-caption sub empty">{loading ? '불러오는 중…' : tab === 'open' ? '미체결 주문이 없어요' : '아직 내역이 없어요'}</div>
     {/each}
   </div>
   {#if next !== null}<Button ghost onclick={() => load(false)}>더 보기</Button>{/if}

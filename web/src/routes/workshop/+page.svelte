@@ -313,16 +313,16 @@
   // ── 결과 후 버튼 ──
   const nextActions = $derived.by(() => {
     const l = selected;
-    if (result?.ok) return { primary: l < 20 ? `한 번 더 강화 · ${Math.round(P(l) * 100)}% · ${won(COST(l))} G` : null, a: { text: `+${l} 팔러 가기`, href: `/market/${l}?sheet=sell` }, b: l < 20 ? { text: `+${l + 1} 시세 보기`, href: `/market/${l + 1}` } : null };
+    if (result?.ok) return { primary: l < 20 ? `한 번 더 강화 · ${Math.round(P(l) * 100)}% · ${won(COST(l))} G` : null, a: { text: `+${l} 매도하러 가기`, href: `/market/${l}?sheet=sell` }, b: l < 20 ? { text: `+${l + 1} 시세 보기`, href: `/market/${l + 1}` } : null };
     if (result && !result.ok) {
       const left = available(result.from);
       return {
         primary: left > 0 ? '같은 단계 카드 고르기' : '+0 카드 조립하기',
-        a: { text: `+${result.from} 다시 사러 가기`, href: `/market/${result.from}?sheet=buy` },
+        a: { text: `+${result.from} 다시 매수하러 가기`, href: `/market/${result.from}?sheet=buy` },
         b: null,
       };
     }
-    return { primary: null, a: { text: `+${l} 팔러 가기`, href: `/market/${l}?sheet=sell` }, b: l < 20 ? { text: `+${l + 1} 사러 가기`, href: `/market/${l + 1}?sheet=buy` } : null };
+    return { primary: null, a: { text: `+${l} 매도하러 가기`, href: `/market/${l}?sheet=sell` }, b: l < 20 ? { text: `+${l + 1} 매수하러 가기`, href: `/market/${l + 1}?sheet=buy` } : null };
   });
   function primaryAction() {
     if (result && !result.ok) {
@@ -457,7 +457,7 @@
           {#key o.q}<span class="num bump">×{o.q}</span>{/key}
         </button>
       {:else}
-        <span class="t-caption sub">카드가 없어요. 위에서 조립하거나 시장에서 사 오세요</span>
+        <span class="t-caption sub">카드가 없어요. 위에서 조립하거나 거래 화면에서 매수하세요</span>
       {/each}
     </div>
 
@@ -518,10 +518,10 @@
     <!-- ⑤ 판단 도우미 -->
     {#if selected >= 0 && selected < 20 && !result}
       <section class="card surface judge t-body">
-        <div class="between"><span>지금 팔면</span><span class="num" class:bold={sellNow && sellNow === best}>{sellNow ? `약 ${gold(sellNow)}` : '지금은 사는 사람이 없어요'}</span></div>
-        <div class="between"><span>성공하면</span><span class="num">{ifSuccess ? `약 ${gold(ifSuccess)}` : '지금은 사는 사람이 없어요'}</span></div>
+        <div class="between"><span>지금 매도하면</span><span class="num" class:bold={sellNow && sellNow === best}>{sellNow ? `약 ${gold(sellNow)}` : '매수 호가가 없어요'}</span></div>
+        <div class="between"><span>성공 후 매도하면</span><span class="num">{ifSuccess ? `약 ${gold(ifSuccess)}` : '매수 호가가 없어요'}</span></div>
         <div class="between">
-          <span>강화의 기대 가치 <Hint text="성공 확률 × 성공했을 때 받을 금액 − 강화 비용. 지금 팔면 받는 금액과 비교해 보세요. 어느 쪽이 유리한지는 정해 주지 않아요." /></span>
+          <span>강화의 기대 가치 <Hint text="성공 확률 × 성공했을 때 받을 금액 − 강화 비용. 지금 매도하면 받는 금액과 비교해 보세요. 어느 쪽이 유리한지는 정해 주지 않아요." /></span>
           <span class="num" class:bold={ev && ev === best}>{ifSuccess ? `약 ${gold(ev)}` : '–'}</span>
         </div>
       </section>
@@ -557,15 +557,15 @@
       {/if}
       {#if book}
         <div class="card t-caption">
-          <div class="sub">줄 선 가격 (+{selected})</div>
-          {#each book.asks.slice(0, 3).reverse() as [p, q]}<div class="between num"><span class="down">팔려는 {won(p)}</span><span>{q}</span></div>{/each}
-          {#each book.bids.slice(0, 3) as [p, q]}<div class="between num"><span class="up">사려는 {won(p)}</span><span>{q}</span></div>{/each}
+          <div class="sub">호가 (+{selected})</div>
+          {#each book.asks.slice(0, 3).reverse() as [p, q]}<div class="between num"><span class="down">매도 {won(p)}</span><span>{q}</span></div>{/each}
+          {#each book.bids.slice(0, 3) as [p, q]}<div class="between num"><span class="up">매수 {won(p)}</span><span>{q}</span></div>{/each}
         </div>
       {/if}
       <div class="card t-caption">
         <div class="sub">최근 10분 서버 전체 강화 결과</div>
         <table class="stats num">
-          <thead><tr><th>강화</th><th>시도</th><th>실제</th><th>확률</th></tr></thead>
+          <thead><tr><th>강화</th><th>시도</th><th>실제 성공률</th><th>표시 확률</th></tr></thead>
           <tbody>
             {#each stats.filter((r) => r.tries > 0) as r}
               <tr><td>+{r.from}→+{r.from + 1}</td><td>{r.tries}</td><td>{Math.round((r.ok / r.tries) * 100)}%</td><td class="sub">{Math.round(r.p * 100)}%</td></tr>
@@ -605,8 +605,8 @@
   </div>
   <div class="card surface ask-sum">
     <div class="between"><span class="sub">실패하면</span><span class="danger">카드가 타버려요 (약 {gold(app.tickers[askLevel]?.valuation ?? 0)} 가치)</span></div>
-    <div class="between"><span class="sub">지금 팔면</span><span class="num">{sellNow ? `약 ${gold(sellNow)}` : '사는 사람이 없어요'}</span></div>
-    <div class="between"><span class="sub">성공하면 팔 때</span><span class="num">{ifSuccess ? `약 ${gold(ifSuccess)}` : '사는 사람이 없어요'}</span></div>
+    <div class="between"><span class="sub">지금 매도하면</span><span class="num">{sellNow ? `약 ${gold(sellNow)}` : '매수 호가가 없어요'}</span></div>
+    <div class="between"><span class="sub">성공 후 매도하면</span><span class="num">{ifSuccess ? `약 ${gold(ifSuccess)}` : '매수 호가가 없어요'}</span></div>
     <div class="between"><span class="sub">강화의 기대 가치</span><span class="num">{ifSuccess ? `약 ${gold(ev)}` : '–'}</span></div>
     <div class="between"><span class="sub">강화 뒤 남는 골드</span><span class="num">{gold((app.bal?.gold ?? 0) - COST(askLevel))}</span></div>
   </div>

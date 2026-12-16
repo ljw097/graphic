@@ -36,9 +36,9 @@
   });
 
   const tutorial = [
-    { title: '만들기', text: '꾹 눌러 +0 그래픽카드를 조립해요', level: 0, anim: 'build' },
-    { title: '키우기', text: '강화하면 한 단계 올라가지만, 실패하면 카드가 타버려요', level: 7, anim: 'enhance' },
-    { title: '매매', text: '싸게 사서 비싸게 팔면 순위가 올라요', level: 12, anim: 'trade' },
+    { title: '조립', text: '꾹 눌러 +0 그래픽카드를 조립해요', level: 0, anim: 'build' },
+    { title: '강화', text: '강화하면 한 단계 올라가지만, 실패하면 카드가 타버려요', level: 7, anim: 'enhance' },
+    { title: '매매', text: '싸게 매수해서 비싸게 매도하면 순위가 올라요', level: 12, anim: 'trade' },
   ];
 </script>
 
@@ -81,10 +81,10 @@
   {/if}
 
   <div class="locks row t-caption sub">
-    <Icon name="lock" size={16} /> 조립·강화는 개장 후에 열려요. 지금은 시세를 보고 개장 주문을 예약할 수 있어요.
+    <Icon name="lock" size={16} /> 조립·강화는 개장 후에 열려요. 지금은 시세를 보고 개장 경매에 지정가 주문을 낼 수 있어요.
   </div>
 
-  <Button onclick={() => goto('/market')}>개장 주문 예약하기</Button>
+  <Button onclick={() => goto('/market')}>개장 주문 넣기</Button>
 
   <div class="t-headline" style="margin-top:8px">지금 시세 <span class="t-caption sub">AI가 이미 거래 중</span></div>
   <div>

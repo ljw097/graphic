@@ -95,7 +95,7 @@
   <h2 class="t-caption sub">알림·소리</h2>
   <section class="card group">
     <div class="opt col">
-      <span class="t-body">다른 사람 소식 띠</span>
+      <span class="t-body">다른 참가자 소식 알림</span>
       {@render seg(prefs.broadcast, [['all', '모두'], ['18', '+18 이상만'], ['off', '끄기']], (v) => set('broadcast', v))}
     </div>
     {@render toggle('sound', '효과음')}
@@ -115,8 +115,8 @@
       {@render seg(prefs.theme, [['auto', '기기 설정'], ['light', '밝게'], ['dark', '어둡게']], (v) => set('theme', v))}
     </div>
     <div class="opt col">
-      <span class="t-body">오름·내림 색</span>
-      {@render seg(prefs.updown, [['red', '오름 빨강 · 내림 파랑'], ['green', '오름 초록 · 내림 빨강']], (v) => set('updown', v))}
+      <span class="t-body">상승·하락 색</span>
+      {@render seg(prefs.updown, [['red', '상승 빨강 · 하락 파랑'], ['green', '상승 초록 · 하락 빨강']], (v) => set('updown', v))}
     </div>
     {@render toggle('expert', '전문가 보기', '더 자세한 숫자를 보여 줘요')}
     {@render toggle('saver', '데이터 절약', '실시간 갱신을 조금 느리게 받아요')}
@@ -128,7 +128,7 @@
     <button class="opt" onclick={() => (rulesOpen = true)}><span class="t-body">강화 확률·비용표</span><span class="sub">›</span></button>
     <a class="opt" href="/verify"><span class="t-body">공정성 확인</span><span class="sub">›</span></a>
     <div class="opt col">
-      <span class="t-body">강화 결과 비밀 씨앗의 지문</span>
+      <span class="t-body">강화 결과 서버 시드 해시</span>
       <code class="t-micro sub hash">{app.event?.seedHash ?? '로비가 끝나면 공개돼요'}</code>
     </div>
   </section>
@@ -147,7 +147,7 @@
 
 <Sheet bind:open={rulesOpen} title="강화 확률·비용">
   <table class="rules num t-caption">
-    <thead><tr><th>강화</th><th>성공</th><th>비용</th><th>기준 가치</th></tr></thead>
+    <thead><tr><th>강화</th><th>성공</th><th>비용</th><th>이론 가치</th></tr></thead>
     <tbody>
       {#each app.rules?.enhance ?? [] as r}
         <tr><td>+{r.from}→+{r.to}</td><td>{(r.p * 100).toFixed(0)}%</td><td>{won(r.cost)} G</td><td class="sub">{won(r.theo)} G</td></tr>

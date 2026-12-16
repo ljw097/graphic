@@ -260,7 +260,7 @@
           <div class="kpi"><span>GPU 지수</span><b class="num">{won(dash.index)}</b></div>
           <div class="kpi" class:alert={dash.alerts > 0}><span>처리 안 한 경보</span><b class="num">{dash.alerts}</b></div>
           <div class="kpi"><span>AI 활동 / 교체</span><b class="num">{dash.agents.agents} / {dash.agents.replacements}</b></div>
-          <div class="kpi"><span>AI 재정 풀</span><b class="num">{gold(dash.agents.pool)}</b></div>
+          <div class="kpi"><span>AI 예비 자금</span><b class="num">{gold(dash.agents.pool)}</b></div>
           <div class="kpi"><span>시장 심리</span><b class="num">{dash.agents.sentiment.toFixed(2)}</b></div>
           <div class="kpi"><span>정합성</span><b class="num" class:okc={!dash.integrity?.length}>{dash.integrity?.length ? '오류' : '정상'}</b></div>
         </section>
@@ -342,7 +342,7 @@
                 <span>골드 (가용 / 묶임)</span><b class="num">{gold(picked.gold)} / {gold(picked.goldRes)}</b>
                 <span>조립 / 강화 성공·파괴</span><b class="num">{picked.stats.assembled} / {picked.stats.enhanceOk}·{picked.stats.enhanceBurn}</b>
                 <span>거래 횟수 / 최고 단계</span><b class="num">{picked.stats.trades} / +{picked.stats.maxLevel}</b>
-                <span>납품 / 정각 보너스</span><b class="num">{picked.dealerSold}장 / {picked.bonusCount}회</b>
+                <span>매입상 판매 / 정각 보너스</span><b class="num">{picked.dealerSold}장 / {picked.bonusCount}회</b>
                 <span>PIN 실패 / 잠금</span><b class="num">{picked.pinFails}회 / {picked.lockUntil > Date.now() ? clock(picked.lockUntil) + '까지' : '없음'}</b>
                 <span>마지막 접속</span><b class="num">{picked.lastSeen ? clock(picked.lastSeen) : '–'}</b>
               </div>
@@ -352,7 +352,7 @@
                 {#each nonzero(picked.cardsRes) as [l, n]}<span class="chip res">+{l} × {n} 묶임</span>{/each}
                 {#if !nonzero(picked.cards).length && !nonzero(picked.cardsRes).length}<span class="sub">없음</span>{/if}
               </div>
-              <h3>기다리는 주문 {picked.openOrders.length}건</h3>
+              <h3>미체결 주문 {picked.openOrders.length}건</h3>
               {#each picked.openOrders as o}
                 <div class="row small num">+{o.level} {o.side === 'buy' ? '매수' : '매도'} {won(o.price)} G × {o.qty - o.filled} · {clock(o.createdAt)}</div>
               {/each}
@@ -437,7 +437,7 @@
         <div class="grid2">
           <section class="card">
             <h2>시장 점검</h2>
-            <p class="sub small">점검 중에는 '지금 바로' 주문이 막히고, 예약 주문은 받아 두었다가 재개할 때 한 가격에 체결돼요. 전체 점검이 10분을 넘으면 재개할 때 멈춘 시간만큼 종료가 늦춰져요(최대 30분).</p>
+            <p class="sub small">점검 중에는 시장가 주문이 막히고, 지정가 주문은 받아 두었다가 재개할 때 한 가격에 체결돼요. 전체 점검이 10분을 넘으면 재개할 때 멈춘 시간만큼 종료가 늦춰져요(최대 30분).</p>
             <div class="actions">
               {#if ev?.halted}
                 <button class="primary" disabled={busy} onclick={() => act('전체 재개', () => admin('/market/resume', { method: 'POST', body: { level: 'all' } }), '모든 종목 거래를 재개할까요?')}>전체 재개</button>
@@ -470,7 +470,7 @@
           </section>
 
           <section class="card">
-            <h2>AI 손잡이</h2>
+            <h2>AI 조절값</h2>
             <label class="knob">전체 활동 배수 <b class="num">{knobs.activity.toFixed(2)}</b><input type="range" min="0.5" max="1.5" step="0.05" bind:value={knobs.activity} /></label>
             <label class="knob">조립 참여율 <b class="num">{knobs.assembleRate.toFixed(2)}</b><input type="range" min="0.3" max="1" step="0.05" bind:value={knobs.assembleRate} /></label>
             <label class="knob">시장조성자 호가 간격 <b class="num">{knobs.spread > 0 ? '+' : ''}{knobs.spread}호가</b><input type="range" min="-1" max="1" step="1" bind:value={knobs.spread} /></label>
@@ -479,7 +479,7 @@
                 class="primary"
                 disabled={busy}
                 onclick={() =>
-                  act('AI 손잡이 적용', async () => {
+                  act('AI 조절값 적용', async () => {
                     knobs = await admin('/agents/params', { method: 'PATCH', body: { activity: Number(knobs.activity), assembleRate: Number(knobs.assembleRate), spread: Number(knobs.spread) } });
                   })}>적용</button
               >

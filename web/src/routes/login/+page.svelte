@@ -61,7 +61,7 @@
     <div class="logo">
       <CardGlyph level={20} width={96} />
       <h1 class="t-title">그래픽카드 강화 거래소</h1>
-      <p class="t-caption sub">그래픽카드를 만들고, 키우고, 사고팔아 총자산 1위에 도전하세요</p>
+      <p class="t-caption sub">그래픽카드를 조립하고 강화하고 매매해서 총자산 1위에 도전하세요</p>
     </div>
 
     <label class="field">

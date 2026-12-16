@@ -412,17 +412,17 @@ export class Game extends EventEmitter implements ExchangeHost {
   dealer(acc: Account, qty: number) {
     this.canAct(acc);
     if (this.phase() !== 'open' && !(acc.kind === 'agent' && this.phase() !== 'closing' && this.phase() !== 'closed'))
-      throw new GameError('PHASE_CLOSED', '지금은 납품할 수 없어요', 423);
+      throw new GameError('PHASE_CLOSED', '지금은 매입상에 팔 수 없어요', 423);
     if (this.dealerPaused) throw new GameError('DEALER_PAUSED', '중고 매입상이 잠시 쉬고 있어요', 423);
     if (!Number.isInteger(qty) || qty < 1) throw new GameError('BAD_QTY', '수량이 올바르지 않아요');
     if (acc.dealerSold + qty > DEALER_LIMIT)
-      throw new GameError('DEALER_LIMIT', `납품 한도를 넘어요 (남은 한도 ${DEALER_LIMIT - acc.dealerSold}장)`);
+      throw new GameError('DEALER_LIMIT', `매입 한도를 넘어요 (남은 한도 ${DEALER_LIMIT - acc.dealerSold}장)`);
     const tx = new Tx().move(acc, 'C0', this.system, 'C0', qty).move(this.system, 'G', acc, 'G', qty * DEALER_PRICE);
     this.ledger.commit('dealer', acc.id, tx);
     resetCostIfEmpty(acc, 0);
     acc.dealerSold += qty;
     acc.stats.dealer += qty;
-    pushActivity(acc, { at: clock.now(), type: 'dealer', text: `+0 카드 ${qty}장을 납품했어요 (+${qty * DEALER_PRICE} G)` });
+    pushActivity(acc, { at: clock.now(), type: 'dealer', text: `+0 카드 ${qty}장을 매입상에 팔았어요 (+${qty * DEALER_PRICE} G)` });
     this.emitBalance(acc);
     return { sold: qty, gold: qty * DEALER_PRICE, remaining: DEALER_LIMIT - acc.dealerSold };
   }
@@ -444,16 +444,16 @@ export class Game extends EventEmitter implements ExchangeHost {
     if (type !== 'market' && type !== 'limit') throw new GameError('BAD_TYPE', '주문 방식이 올바르지 않아요');
     if (!Number.isInteger(qty) || qty < 1 || qty > 10_000) throw new GameError('BAD_QTY', '수량은 1~10,000장이에요');
     if (type === 'market' && (ph === 'lobby' || ph === 'closing'))
-      throw new GameError('PHASE_CLOSED', '지금은 가격을 정해서 예약만 할 수 있어요', 423);
+      throw new GameError('PHASE_CLOSED', '지금은 지정가 주문만 받아요', 423);
     const lm = this.ex.levels[level];
     if (type === 'market' && this.ex.isHalted(level)) throw new GameError('MARKET_HALTED', '시장 점검 중이에요', 423);
     if (type === 'market' && lm.viUntil > now)
-      throw new GameError('VI_ACTIVE', '잠깐 쉬는 중이라 가격을 정해서 예약만 할 수 있어요', 423);
+      throw new GameError('VI_ACTIVE', 'VI 발동 중이라 지정가 주문만 받아요', 423);
     const open = this.ex.openOrdersOf(acc.id);
     let onLevel = 0;
     for (const o of open) if (o.level === level) onLevel++;
     if (onLevel >= ORDER_LIMIT_PER_LEVEL || open.size >= ORDER_LIMIT_TOTAL)
-      throw new GameError('ORDER_LIMIT', '기다리는 주문이 너무 많아요 (종목당 20건, 전체 100건)');
+      throw new GameError('ORDER_LIMIT', '미체결 주문이 너무 많아요 (종목당 20건, 전체 100건)');
 
     let price: number;
     let tif: Tif;
@@ -461,14 +461,14 @@ export class Game extends EventEmitter implements ExchangeHost {
       price = Number(req.price);
       if (!isOnTick(price)) throw new GameError('INVALID_TICK', `가격은 ${tickSize(price || 1)} G 단위로 정해 주세요`);
       if (price < lm.bandLo || price > lm.bandHi)
-        throw new GameError('PRICE_OUT_OF_BAND', `이번 시간에는 ${lm.bandLo.toLocaleString()}~${lm.bandHi.toLocaleString()} G 사이만 가능해요`, 400, {
+        throw new GameError('PRICE_OUT_OF_BAND', `가격 제한 범위(${lm.bandLo.toLocaleString()}~${lm.bandHi.toLocaleString()} G)를 벗어났어요`, 400, {
           lo: lm.bandLo,
           hi: lm.bandHi,
         });
       tif = req.tif === '1h' || req.tif === '10m' ? req.tif : 'end';
     } else {
       const best = side === 'buy' ? lm.book.bestAsk() : lm.book.bestBid();
-      if (!best) throw new GameError('NO_LIQUIDITY', side === 'buy' ? '지금은 파는 사람이 없어요' : '지금은 사는 사람이 없어요');
+      if (!best) throw new GameError('NO_LIQUIDITY', side === 'buy' ? '지금은 매도 호가가 없어요' : '지금은 매수 호가가 없어요');
       price =
         side === 'buy'
           ? Math.min(lm.bandHi, roundToTick(best * (1 + MARKET_PROTECT), 'down'))
@@ -543,7 +543,7 @@ export class Game extends EventEmitter implements ExchangeHost {
     return n;
   }
 
-  /** 지금 바로 주문 미리보기 */
+  /** 시장가 주문 미리보기 */
   quote(acc: Account, level: number, side: Side, qty: number) {
     const lm = this.ex.levels[level];
     if (!lm) throw new GameError('BAD_LEVEL', '단계가 올바르지 않아요');
@@ -880,7 +880,7 @@ export class Game extends EventEmitter implements ExchangeHost {
     if (to === 'closing') {
       if (from === 'lobby' || from === 'presim') this.ex.openMarket();
       this.ex.startClosing();
-      this.feed({ kind: 'phase', text: '마감 경매가 시작됐어요. 예약 주문만 받아요', phase: 'closing' });
+      this.feed({ kind: 'phase', text: '마감 경매가 시작됐어요. 지정가 주문만 받아요', phase: 'closing' });
     }
     if (to === 'closed') {
       this.ex.cancelFrozen = false;

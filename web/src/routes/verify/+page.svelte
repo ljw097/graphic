@@ -41,7 +41,7 @@
   async function run() {
     err = '';
     if (!/^[0-9a-f]{64}$/i.test(seed.trim())) {
-      err = '비밀 씨앗은 16진수 64자리예요';
+      err = '서버 시드는 16진수 64자리예요';
       return;
     }
     const key = await crypto.subtle.importKey('raw', hexBytes(seed.trim()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -66,14 +66,14 @@
     <h1 class="t-title">공정성 확인</h1>
   </header>
   <div class="card t-caption">
-    강화 결과는 <b>HMAC-SHA256(비밀 씨앗, "계정번호:시도번호")</b>의 앞 6바이트를 2<sup>48</sup>로 나눈 값으로 정해져요. 이 값이 성공 확률보다 작으면 성공이에요. 비밀 씨앗의 지문(SHA-256)은 개장 전에 공개되고, 씨앗은 이벤트가 끝난 뒤 공개돼요. 그래서 운영자가 중간에 결과를 바꿀 수 없어요.
+    강화 결과는 <b>HMAC-SHA256(서버 시드, "계정번호:시도번호")</b>의 앞 6바이트를 2<sup>48</sup>로 나눈 값으로 정해져요. 이 값이 성공 확률보다 작으면 성공이에요. 서버 시드의 해시(SHA-256)는 개장 전에 공개되고, 서버 시드는 이벤트가 끝난 뒤 공개돼요. 그래서 운영자가 중간에 결과를 바꿀 수 없어요.
   </div>
   <div class="card t-micro">
-    <div class="sub">공개된 씨앗 지문</div>
+    <div class="sub">공개된 시드 해시</div>
     <code class="mono">{seedHash ?? '아직 공개 전이에요'}</code>
   </div>
 
-  <label class="field"><span class="t-caption sub">비밀 씨앗 (이벤트 종료 후 공개)</span><input class="inp mono" bind:value={seed} placeholder="64자리 16진수" /></label>
+  <label class="field"><span class="t-caption sub">서버 시드 (이벤트 종료 후 공개)</span><input class="inp mono" bind:value={seed} placeholder="64자리 16진수" /></label>
   <label class="field"><span class="t-caption sub">메시지 (계정번호:시도번호)</span><input class="inp mono" bind:value={message} placeholder="예: 1025:3" /></label>
   <label class="field"><span class="t-caption sub">성공 확률 (선택)</span><input class="inp mono" inputmode="decimal" value={p ?? ''} oninput={(e) => (p = e.currentTarget.value ? Number(e.currentTarget.value) : null)} placeholder="예: 0.55" /></label>
   <Button onclick={run} disabled={!seed || !message}>이 기기에서 계산하기</Button>
@@ -82,7 +82,7 @@
   {#if out}
     <div class="card t-body res">
       <div class="between"><span class="sub">계산한 값</span><code class="mono">{out.roll.toFixed(12)}</code></div>
-      {#if out.hashOk !== null}<div class="between"><span class="sub">씨앗 지문 일치</span><b class={out.hashOk ? 'success' : 'danger'}>{out.hashOk ? '일치해요' : '달라요'}</b></div>{/if}
+      {#if out.hashOk !== null}<div class="between"><span class="sub">시드 해시 일치</span><b class={out.hashOk ? 'success' : 'danger'}>{out.hashOk ? '일치해요' : '달라요'}</b></div>{/if}
       {#if out.match !== null}<div class="between"><span class="sub">서버 기록 값과 일치</span><b class={out.match ? 'success' : 'danger'}>{out.match ? '일치해요' : '달라요'}</b></div>{/if}
       {#if out.ok !== null}<div class="between"><span class="sub">판정</span><b>{out.ok ? '성공' : '실패'}{serverResult ? ` (기록: ${serverResult === 'success' ? '성공' : '타버림'})` : ''}</b></div>{/if}
     </div>

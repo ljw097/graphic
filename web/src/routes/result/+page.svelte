@@ -152,7 +152,7 @@
       <a class="t-caption link" href="/verify">강화 결과 검증하기</a>
       <a class="t-caption link" href="/vault">내 강화 기록</a>
     </div>
-    <div class="t-micro sub center">비밀 씨앗: <code class="seed">{r.seed}</code></div>
+    <div class="t-micro sub center">서버 시드: <code class="seed">{r.seed}</code></div>
   {:else}
     <div class="center t-caption sub" style="padding:80px 0">결과를 정리하는 중…</div>
   {/if}

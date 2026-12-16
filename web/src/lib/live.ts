@@ -188,7 +188,7 @@ on('user.orders', (d) => {
         app.summary = s;
       })
       .catch(() => {});
-    if (o.status === 'expired') toast(`+${o.level} 카드 예약이 기간이 지나 취소됐어요`);
+    if (o.status === 'expired') toast(`+${o.level} 카드 지정가 주문이 기간 만료로 취소됐어요`);
   }
 });
 on('ranking.updated', (d) => {

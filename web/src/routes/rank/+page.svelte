@@ -170,7 +170,7 @@
       <div class="dist">
         {#each detail.distribution as d}<span class="row"><LevelBadge level={d.level} size="sm" /><span class="num t-caption">×{d.qty}</span></span>{/each}
       </div>
-      <div class="t-micro sub">기다리는 주문과 거래 내역은 공개하지 않아요</div>
+      <div class="t-micro sub">미체결 주문과 거래 내역은 공개하지 않아요</div>
     </div>
   {:else}
     <div class="skeleton" style="height:120px"></div>

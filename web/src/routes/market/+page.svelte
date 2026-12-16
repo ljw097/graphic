@@ -71,7 +71,7 @@
         <b>처음이라면</b>
         <button class="t-caption sub" onclick={() => ((prefs.marketHint = false), savePrefs())} aria-label="안내 닫기"><Icon name="x" size={16} /></button>
       </div>
-      카드를 누르면 가격 그래프와 줄 선 가격을 볼 수 있어요. 산 값보다 비싸게 팔면 이익이에요. 거래할 때마다 0.25% 수수료가 붙어요.
+      카드를 누르면 가격 그래프와 호가를 볼 수 있어요. 매수한 가격보다 비싸게 매도하면 이익이에요. 거래할 때마다 0.25% 수수료가 붙어요.
     </div>
   {/if}
 
@@ -102,7 +102,7 @@
       </div>
     {/each}
   </div>
-  <a class="t-caption sub orders" href="/market/orders">내 주문 · 체결 내역 {app.pendingOrders ? `(${won(app.pendingOrders)}건 기다리는 중)` : ''} ›</a>
+  <a class="t-caption sub orders" href="/market/orders">내 주문 · 체결 내역 {app.pendingOrders ? `(미체결 ${won(app.pendingOrders)}건)` : ''} ›</a>
 </div>
 
 <style>
