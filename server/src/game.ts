@@ -440,7 +440,7 @@ export class Game extends EventEmitter implements ExchangeHost {
       throw new GameError('PHASE_CLOSED', '지금은 주문할 수 없어요', 423);
     const { level, side, type, qty } = req;
     if (!Number.isInteger(level) || level < 0 || level > MAX_LEVEL) throw new GameError('BAD_LEVEL', '단계가 올바르지 않아요');
-    if (side !== 'buy' && side !== 'sell') throw new GameError('BAD_SIDE', '사기/팔기를 골라 주세요');
+    if (side !== 'buy' && side !== 'sell') throw new GameError('BAD_SIDE', '매수/매도를 골라 주세요');
     if (type !== 'market' && type !== 'limit') throw new GameError('BAD_TYPE', '주문 방식이 올바르지 않아요');
     if (!Number.isInteger(qty) || qty < 1 || qty > 10_000) throw new GameError('BAD_QTY', '수량은 1~10,000장이에요');
     if (type === 'market' && (ph === 'lobby' || ph === 'closing'))

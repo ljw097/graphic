@@ -38,7 +38,7 @@
   const tutorial = [
     { title: '만들기', text: '꾹 눌러 +0 그래픽카드를 조립해요', level: 0, anim: 'build' },
     { title: '키우기', text: '강화하면 한 단계 올라가지만, 실패하면 카드가 타버려요', level: 7, anim: 'enhance' },
-    { title: '사고팔기', text: '싸게 사서 비싸게 팔면 순위가 올라요', level: 12, anim: 'trade' },
+    { title: '매매', text: '싸게 사서 비싸게 팔면 순위가 올라요', level: 12, anim: 'trade' },
   ];
 </script>
 

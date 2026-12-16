@@ -277,7 +277,7 @@
           <div class="scroll">
             <table>
               <thead>
-                <tr><th>단계</th><th class="num">최고 사자</th><th class="num">최저 파자</th><th class="num">차이</th><th class="num">마지막 체결</th><th class="num">평가가</th><th class="num">유통량</th><th>상태</th></tr>
+                <tr><th>단계</th><th class="num">최고 매수가</th><th class="num">최저 매도가</th><th class="num">차이</th><th class="num">마지막 체결</th><th class="num">평가가</th><th class="num">유통량</th><th>상태</th></tr>
               </thead>
               <tbody>
                 {#each dash.spreads as s}
@@ -295,7 +295,7 @@
               </tbody>
             </table>
           </div>
-          <p class="sub small">차이가 5%를 넘는 종목은 주황색이에요. 사자·파자가 비어 있으면 거래하기 어려운 종목이에요.</p>
+          <p class="sub small">차이가 5%를 넘는 종목은 주황색이에요. 매수·매도 호가가 비어 있으면 거래하기 어려운 종목이에요.</p>
         </section>
       {/if}
 
@@ -354,7 +354,7 @@
               </div>
               <h3>기다리는 주문 {picked.openOrders.length}건</h3>
               {#each picked.openOrders as o}
-                <div class="row small num">+{o.level} {o.side === 'buy' ? '사기' : '팔기'} {won(o.price)} G × {o.qty - o.filled} · {clock(o.createdAt)}</div>
+                <div class="row small num">+{o.level} {o.side === 'buy' ? '매수' : '매도'} {won(o.price)} G × {o.qty - o.filled} · {clock(o.createdAt)}</div>
               {/each}
 
               <h3>조치</h3>

@@ -256,7 +256,7 @@
       <div class="t-caption sub">기다리는 내 주문{frozen ? ' · 마감 1분 전이라 취소할 수 없어요' : ''}</div>
       {#each myOrders as o (o.id)}
         <div class="between t-caption order">
-          <span class={o.side === 'buy' ? 'up' : 'down'}>{o.side === 'buy' ? '사기' : '팔기'}</span>
+          <span class={o.side === 'buy' ? 'up' : 'down'}>{o.side === 'buy' ? '매수' : '매도'}</span>
           <span class="num">{won(o.price)} G × {o.qty - o.filled}{o.filled ? ` (체결 ${o.filled})` : ''}</span>
           {#if !frozen}<button class="sub" onclick={() => cancel(o.id)}>취소</button>{/if}
         </div>
@@ -306,15 +306,15 @@
 </div>
 
 <div class="actions">
-  <Button kind="up" onclick={() => openSheet('buy')} disabled={ph === 'closed'}>사기</Button>
-  <Button kind="down" onclick={() => openSheet('sell')} disabled={ph === 'closed' || available(level) < 1}>팔기</Button>
+  <Button kind="up" onclick={() => openSheet('buy')} disabled={ph === 'closed'}>매수</Button>
+  <Button kind="down" onclick={() => openSheet('sell')} disabled={ph === 'closed' || available(level) < 1}>매도</Button>
 </div>
 
-<Sheet bind:open={sheet} title="+{level} 카드 {side === 'buy' ? '사기' : '팔기'}">
+<Sheet bind:open={sheet} title="+{level} 카드 {side === 'buy' ? '매수' : '매도'}">
   <div class="stack os">
     <div class="seg">
-      <button class:on={side === 'buy'} onclick={() => (side = 'buy')}>사기</button>
-      <button class:on={side === 'sell'} onclick={() => (side = 'sell')}>팔기</button>
+      <button class:on={side === 'buy'} onclick={() => (side = 'buy')}>매수</button>
+      <button class:on={side === 'sell'} onclick={() => (side = 'sell')}>매도</button>
     </div>
     <div class="seg">
       <button class:on={type === 'market'} disabled={!canMarket} onclick={() => (type = 'market')}>지금 바로</button>
@@ -378,7 +378,7 @@
 
     {#if confirmBig}<div class="t-caption warnc">가진 자산의 30%가 넘는 큰 주문이에요. 한 번 더 누르면 주문해요.</div>{/if}
     <Button kind={side === 'buy' ? 'up' : 'down'} busy={submitting} disabled={invalid} onclick={submit}>
-      {confirmBig ? '네, 주문할게요' : type === 'market' ? (side === 'buy' ? '지금 사기' : '지금 팔기') : side === 'buy' ? '사기 예약' : '팔기 예약'}
+      {confirmBig ? '네, 주문할게요' : type === 'market' ? (side === 'buy' ? '지금 매수' : '지금 매도') : side === 'buy' ? '매수 예약' : '매도 예약'}
     </Button>
   </div>
 </Sheet>

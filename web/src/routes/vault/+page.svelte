@@ -136,7 +136,7 @@
       </div>
       <div class="row btns">
         {#if picked.level < 20}<Button onclick={() => goto(`/workshop?level=${picked.level}`)}>강화하기</Button>{/if}
-        <Button kind="down" onclick={() => goto(`/market/${picked.level}?sheet=sell`)} disabled={!picked.available}>팔기</Button>
+        <Button kind="down" onclick={() => goto(`/market/${picked.level}?sheet=sell`)} disabled={!picked.available}>매도</Button>
       </div>
       <a class="t-caption sub center" href="/market/{picked.level}">시세 보기 ›</a>
     </div>

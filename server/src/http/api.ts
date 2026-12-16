@@ -475,7 +475,7 @@ export function buildApi(app: App) {
     const b = only(req.body, ['level', 'side', 'qty']);
     const level = Number(b.level);
     if (!Number.isInteger(level) || level < 0 || level >= LEVELS) throw new GameError('BAD_LEVEL', '단계가 올바르지 않아요');
-    if (b.side !== 'buy' && b.side !== 'sell') throw new GameError('BAD_SIDE', '사기/팔기를 골라 주세요');
+    if (b.side !== 'buy' && b.side !== 'sell') throw new GameError('BAD_SIDE', '매수/매도를 골라 주세요');
     const qty = Math.max(1, Math.min(10_000, Math.floor(Number(b.qty) || 1)));
     return game.quote(acc, level, b.side, qty);
   });

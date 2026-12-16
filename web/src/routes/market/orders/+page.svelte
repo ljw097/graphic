@@ -84,7 +84,7 @@
         <span class="lv num">+{o.level}</span>
         <span class="mid">
           <span class="t-body">
-            <b class={o.side === 'buy' ? 'up' : 'down'}>{o.side === 'buy' ? '사기' : '팔기'}</b>
+            <b class={o.side === 'buy' ? 'up' : 'down'}>{o.side === 'buy' ? '매수' : '매도'}</b>
             {#if tab === 'fills'}
               <span class="num">{won(o.price)} G × {o.qty}</span>
             {:else}
