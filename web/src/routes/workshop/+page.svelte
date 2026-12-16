@@ -466,7 +466,8 @@
       {#key flyKey}{#if flyKey}<span class="fly"><CardGlyph level={0} width={40} spin="stop" glow={false} /></span>{/if}{/key}
     </button>
 
-    <!-- ③ 내 카드 고르기 -->
+    <!-- ③ 내 카드 고르기 + 보유 골드 -->
+    <div class="pickrow">
     <div class="hscroll picks" role="listbox" aria-label="강화할 카드">
       {#each owned as o (o.l)}
         <button class="chip" class:on={o.l === selected} role="option" aria-selected={o.l === selected} onclick={() => pick(o.l)}>
@@ -476,6 +477,11 @@
       {:else}
         <span class="t-caption sub">카드가 없어요. 위에서 조립하거나 거래 화면에서 매수하세요</span>
       {/each}
+    </div>
+    <div class="goldbox num" aria-label="보유 골드">
+      <span class="t-micro sub">보유 골드</span>
+      {#key app.bal?.gold}<b class="bump" class:danger={lowGold}>{gold(app.bal?.gold ?? 0)}</b>{/key}
+    </div>
     </div>
 
     <!-- ④ 강화 무대 -->
@@ -820,6 +826,28 @@
       transform: translate(-140%, 60px) scale(0.5);
       opacity: 0;
     }
+  }
+  .pickrow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .pickrow .picks {
+    flex: 1;
+    min-width: 0;
+    margin-right: 0;
+    padding-right: 0;
+  }
+  .goldbox {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .goldbox b {
+    font-size: 16px;
   }
   .picks .chip {
     height: 34px;
