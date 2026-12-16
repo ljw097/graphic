@@ -12,6 +12,7 @@
   import { sparks, confetti, smoke, charge, burst, embers } from '$lib/fx';
   import { fade } from 'svelte/transition';
   import { on } from '$lib/live';
+  import { macro, gate } from '$lib/macro.svelte';
   import CardGlyph from '$lib/components/CardGlyph.svelte';
   import LevelBadge from '$lib/components/LevelBadge.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -86,10 +87,15 @@
       nudge();
       return;
     }
+    if (!gate('assemble', e)) return;
     holding = true;
     holdStart = performance.now();
     const step = (now: number) => {
       if (!holding) return;
+      if (macro.locked) {
+        holdUp();
+        return;
+      }
       holdProgress = Math.min(1, (now - holdStart) / 1000);
       if (holdProgress >= 1) {
         doAssemble(now - holdStart);
@@ -113,6 +119,7 @@
     requestAnimationFrame(back);
   }
   async function doAssemble(holdMs: number) {
+    if (macro.locked) return;
     if (powerNow().power < 1) {
       holdUp();
       nudge();
@@ -195,7 +202,7 @@
 
   async function enhance(confirmed = false) {
     const level = selected;
-    if (busy || level < 0 || level >= 20 || available(level) < 1) return;
+    if (busy || macro.locked || level < 0 || level >= 20 || available(level) < 1) return;
     if (!confirmed && level >= HIGH) {
       askLevel = level;
       askOpen = true;
@@ -418,7 +425,7 @@
       // 조립 버튼에서 Enter는 강화가 아니라 조립 한 번
       if (e.key === 'Enter' && t === assembleBtn) {
         e.preventDefault();
-        if (!e.repeat) doAssemble(1000);
+        if (!e.repeat && gate('assemble', e)) doAssemble(1000);
         return;
       }
       if (e.code === 'Space') {
@@ -426,6 +433,7 @@
         e.preventDefault();
       } else if (e.key === 'Enter' && !busy) {
         e.preventDefault();
+        if (!gate('enhance', e)) return;
         result ? primaryAction() : enhance();
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         const i = owned.findIndex((o) => o.l === selected);
@@ -501,7 +509,7 @@
       onpointerleave={holdUp}
       onpointercancel={holdUp}
       oncontextmenu={(e) => e.preventDefault()}
-      ondblclick={() => doAssemble(1000)}
+      ondblclick={(e) => gate('assemble', e) && doAssemble(1000)}
       aria-label={!open
         ? '개장 후에 조립할 수 있어요'
         : power.power < 1
@@ -618,9 +626,9 @@
 
     <!-- ⑥ 주 버튼 -->
     {#if result && nextActions.primary}
-      <Button onclick={primaryAction} busy={busy} disabled={result.ok && (lowGold || available(selected) < 1)}>{nextActions.primary}</Button>
+      <Button onclick={(e) => gate('enhance', e) && primaryAction()} busy={busy} disabled={result.ok && (lowGold || available(selected) < 1)}>{nextActions.primary}</Button>
     {:else if selected < 20}
-      <Button onclick={() => enhance()} {busy} disabled={!open || selected < 0 || available(selected) < 1 || lowGold}>
+      <Button onclick={(e) => gate('enhance', e) && enhance()} {busy} disabled={!open || selected < 0 || available(selected) < 1 || lowGold}>
         {#if !open}개장 후에 강화할 수 있어요{:else if lowGold}골드가 부족해요(필요 {won(COST(selected))} G){:else}강화하기 · {won(COST(selected))} G{/if}
       </Button>
     {/if}

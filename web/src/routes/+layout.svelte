@@ -13,6 +13,7 @@
   import TopBar from '$lib/components/TopBar.svelte';
   import Nav from '$lib/components/Nav.svelte';
   import Overlays from '$lib/components/Overlays.svelte';
+  import MacroGuard from '$lib/components/MacroGuard.svelte';
 
   let { children } = $props();
   let scrolled = $state(false);
@@ -129,6 +130,7 @@
     {#if !bare}<Nav />{/if}
   </div>
   <Overlays />
+  <MacroGuard />
 {/if}
 
 <style>
