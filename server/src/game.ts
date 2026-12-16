@@ -90,6 +90,9 @@ export interface RankEntry {
 const STAFF = new Set(['moderator', 'admin', 'superadmin']);
 
 /** 결과 = HMAC-SHA256(서버 시드, "계정id:강화번호") 앞 48비트 / 2^48 */
+/** 사람 강화 번호 기록 파일 이름 (DATA_DIR 아래) */
+export const NONCE_JOURNAL = 'enhance-nonce.log';
+
 export function rollValue(seedHex: string, accountId: number, nonce: number) {
   const h = crypto.createHmac('sha256', Buffer.from(seedHex, 'hex')).update(`${accountId}:${nonce}`).digest();
   return h.readUIntBE(0, 6) / 2 ** 48;
@@ -140,6 +143,8 @@ export class Game extends EventEmitter implements ExchangeHost {
   sentiment = 0;
   finalized = false;
   private enhanceOut: fs.WriteStream | null = null;
+  /** 사람 강화 번호 기록 (동기 쓰기). 재시작 때 강화 번호가 되돌아가 이미 본 결과가 다시 나오는 것을 막는다 */
+  private nonceFd: number | null = null;
 
   constructor(public cfg: Config, persistLedger = true) {
     super();
@@ -152,6 +157,7 @@ export class Game extends EventEmitter implements ExchangeHost {
     if (persistLedger) {
       fs.mkdirSync(cfg.dataDir, { recursive: true });
       this.enhanceOut = fs.createWriteStream(path.join(cfg.dataDir, 'enhance.csv'), { flags: 'a' });
+      this.nonceFd = fs.openSync(path.join(cfg.dataDir, NONCE_JOURNAL), 'a');
     }
     this.ex = new Exchange(this);
     this.seed = crypto.randomBytes(32).toString('hex');
@@ -318,6 +324,16 @@ export class Game extends EventEmitter implements ExchangeHost {
     const cost = ENHANCE_COST[level];
     if (acc.gold < cost) throw new GameError('INSUFFICIENT_GOLD', '골드가 부족해요', 400, { need: cost });
     const nonce = ++acc.enhanceNonce;
+    // 결과를 계산하기 전에 강화 번호를 디스크에 남긴다. 기록에 실패하면 강화하지 않는다.
+    if (this.nonceFd !== null && acc.kind === 'human') {
+      try {
+        fs.writeSync(this.nonceFd, `${acc.id},${nonce}\n`);
+      } catch (e) {
+        acc.enhanceNonce--;
+        console.error('[nonce journal]', e);
+        throw new GameError('UNAVAILABLE', '잠시 문제가 생겼어요. 다시 시도해 주세요', 503);
+      }
+    }
     const roll = rollValue(this.seed, acc.id, nonce);
     const ok = roll < ENHANCE_P[level];
     const tx = new Tx()

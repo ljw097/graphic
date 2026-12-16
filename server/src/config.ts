@@ -27,8 +27,15 @@ export const config = {
   staticDir: env.STATIC_DIR ?? new URL('../../web/build/', import.meta.url).pathname,
   /** 결정적 실행용 AI 시드 */
   agentSeed: num('AGENT_SEED', 20261216),
-  /** 개발 편의: 보안 쿠키 Secure 속성 끄기 */
-  insecureCookies: env.INSECURE_COOKIES === '1' || env.NODE_ENV !== 'production',
+  /** 로컬 HTTP 개발용: 쿠키 Secure 속성과 HSTS 끄기. 명시적으로 켤 때만 꺼진다 (기본은 안전) */
+  insecureCookies: env.INSECURE_COOKIES === '1',
+  /**
+   * 앞단 프록시(로드밸런서·Cloudflare 등)를 몇 단 믿을지. 0이면 X-Forwarded-For를 무시하고 접속 주소를 쓴다.
+   * 1이면 X-Forwarded-For의 맨 오른쪽(바로 앞 프록시가 붙인) 주소를 쓴다.
+   */
+  trustProxy: Math.max(0, Math.floor(num('TRUST_PROXY', 0))),
+  /** 상태 스냅샷 주기 (초) */
+  snapshotSec: Math.max(1, num('SNAPSHOT_SEC', 10)),
   allowedOrigin: env.ALLOWED_ORIGIN ?? '',
 };
 export type Config = typeof config;

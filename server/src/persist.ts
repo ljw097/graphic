@@ -1,7 +1,7 @@
 // 상태 스냅샷: 주기적으로 디스크에 저장하고, 재시작하면 이어서 진행한다.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Game } from './game.ts';
+import { NONCE_JOURNAL, type Game } from './game.ts';
 import type { AgentRuntime } from './agents/runtime.ts';
 import type { Auth } from './auth.ts';
 import type { Order } from './market/book.ts';
@@ -181,5 +181,81 @@ export function loadState(dir: string, game: Game, rt: AgentRuntime, auth: Auth)
     if (!ag.retired) rt.scheduleWake(ag, clock.now() + Math.random() * 5000);
   }
   auth.restore(d.auth ?? []);
+  recoverFromJournals(dir, game, d.savedAt);
   return true;
+}
+
+/**
+ * 스냅샷 뒤에 일어난 일은 스냅샷에 없지만 기록 파일에는 남아 있다. 그 기록으로 번호들을 앞으로 당긴다.
+ * - 사람 강화 번호: 이미 결과를 본 번호를 다시 쓰면 다음 결과를 미리 아는 셈이 되므로 반드시 건너뛴다.
+ * - 장부·주문·체결 번호: 잃어버린 구간의 번호를 다시 쓰면 장부 CSV에 같은 번호가 두 번 생긴다.
+ * 잃어버린 구간의 장부 줄은 무효라는 표시(restore 줄)를 장부에 남긴다.
+ */
+export function recoverFromJournals(dir: string, game: Game, savedAt = 0) {
+  const nonces = readNonceJournal(path.join(dir, NONCE_JOURNAL));
+  let bumped = 0;
+  for (const [id, n] of nonces) {
+    const acc = game.accounts.get(id);
+    if (acc && acc.enhanceNonce < n) {
+      acc.enhanceNonce = n;
+      bumped++;
+    }
+  }
+  const snapshotSeq = game.ledger.txSeq;
+  const tail = readLedgerTail(path.join(dir, 'ledger.csv'));
+  game.ledger.txSeq = Math.max(game.ledger.txSeq, tail.maxTx);
+  game.ex.orderSeq = Math.max(game.ex.orderSeq, tail.maxOrder);
+  game.ex.tradeSeq = Math.max(game.ex.tradeSeq, tail.maxTrade);
+  // 스냅샷 뒤에 가입한 계정은 상태에 없다. 그 번호를 새 계정에 다시 주면 같은 강화 결과가 다시 나오므로 건너뛴다.
+  const maxJournalAcc = Math.max(0, ...nonces.keys());
+  game.accSeq = Math.max(game.accSeq, tail.maxAcc, maxJournalAcc);
+  if (tail.maxTx > snapshotSeq) {
+    game.ledger.marker('restore', `void ${snapshotSeq + 1}-${tail.maxTx} snapshot ${savedAt}`);
+    console.warn(`[restore] 스냅샷 뒤 장부 ${tail.maxTx - snapshotSeq}건은 상태에 없어 무효로 표시했어요`);
+  }
+  if (bumped) console.warn(`[restore] 사람 ${bumped}명의 강화 번호를 기록 파일에 맞춰 앞으로 당겼어요`);
+  return { bumped, ...tail, snapshotSeq };
+}
+
+export function readNonceJournal(file: string): Map<number, number> {
+  const out = new Map<number, number>();
+  if (!fs.existsSync(file)) return out;
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const [a, b] = line.split(',');
+    const id = Number(a);
+    const n = Number(b);
+    if (!Number.isInteger(id) || !Number.isInteger(n)) continue;
+    if ((out.get(id) ?? 0) < n) out.set(id, n);
+  }
+  return out;
+}
+
+/** 장부 CSV 끝부분(최대 1MB)에서 가장 큰 장부·주문·체결 번호를 읽는다 */
+export function readLedgerTail(file: string, bytes = 1 << 20) {
+  const res = { maxTx: 0, maxOrder: 0, maxTrade: 0, maxAcc: 0 };
+  if (!fs.existsSync(file)) return res;
+  const size = fs.statSync(file).size;
+  const start = Math.max(0, size - bytes);
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(size - start);
+    fs.readSync(fd, buf, 0, buf.length, start);
+    const lines = buf.toString('utf8').split('\n');
+    if (start > 0) lines.shift(); // 잘린 첫 줄
+    for (const line of lines) {
+      const c = line.split(',');
+      if (c.length < 7) continue;
+      const tx = Number(c[0]);
+      const ref = Number(c[5]);
+      if (Number.isInteger(tx) && tx > res.maxTx) res.maxTx = tx;
+      const acc = Number(c[1]);
+      if (Number.isInteger(acc) && acc > res.maxAcc) res.maxAcc = acc;
+      if (!Number.isInteger(ref)) continue;
+      if ((c[4] === 'order_reserve' || c[4] === 'order_release') && ref > res.maxOrder) res.maxOrder = ref;
+      if (c[4] === 'fill' && ref > res.maxTrade) res.maxTrade = ref;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return res;
 }

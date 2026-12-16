@@ -99,7 +99,18 @@ export class Ledger {
     return id;
   }
 
-  close() {
-    this.out?.end();
+  /** 잔고를 바꾸지 않는 표시 줄 (예: 재시작 때 무효 구간 표시) */
+  marker(reason: string, ref: string) {
+    const id = ++this.seq;
+    this.out?.write(`${id},${this.system.id},-,0,${reason},${ref.replace(/[,\n]/g, ' ')},${clock.now()}\n`);
+    return id;
+  }
+
+  /** 쓰기 대기 중인 줄을 모두 내보낸 뒤 닫는다 */
+  close(): Promise<void> {
+    return new Promise((resolve) => {
+      if (!this.out) return resolve();
+      this.out.end(() => resolve());
+    });
   }
 }

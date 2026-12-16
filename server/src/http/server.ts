@@ -25,6 +25,20 @@ const MIME: Record<string, string> = {
   '.wav': 'audio/wav',
 };
 
+/**
+ * 요청한 쪽 IP. 믿는 프록시가 없으면 X-Forwarded-For는 누구나 꾸밀 수 있으므로 무시한다.
+ * 믿는 프록시가 n단이면 오른쪽에서 n번째 주소(가장 바깥 믿는 프록시가 본 주소)를 쓴다.
+ */
+export function clientIp(rq: http.IncomingMessage, trustProxy: number): string {
+  const remote = rq.socket.remoteAddress ?? '';
+  if (trustProxy <= 0) return remote;
+  const xff = rq.headers['x-forwarded-for'];
+  const raw = Array.isArray(xff) ? xff.join(',') : (xff ?? '');
+  const hops = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  if (!hops.length) return remote;
+  return hops[Math.max(0, hops.length - trustProxy)];
+}
+
 export function createServer(app: App) {
   const router = buildApi(app);
   const staticDir = app.cfg.staticDir;
@@ -74,7 +88,7 @@ export function createServer(app: App) {
     secHeaders(rs);
     const isApi = url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin/');
     if (!isApi) return serveStatic(url.pathname, rs);
-    const ip = (app.cfg.insecureCookies ? (rq.headers['x-forwarded-for'] as string)?.split(',')[0] : undefined) ?? rq.socket.remoteAddress ?? '';
+    const ip = clientIp(rq, app.cfg.trustProxy);
     const res: Res = { status: 200, headers: {}, body: null };
     try {
       // CSRF: 상태 변경 요청은 Origin 검사

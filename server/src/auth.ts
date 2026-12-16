@@ -5,12 +5,19 @@ import { GameError } from './util.ts';
 const ACCESS_TTL = 15 * 60_000;
 const REFRESH_TTL = 12 * 3_600_000;
 const SESSIONS_PER_ACCOUNT = 2;
+/**
+ * 교체된 리프레시 토큰을 그대로 받아 주는 시간. 탭 두 개가 동시에 갱신하거나,
+ * 갱신 응답이 와이파이에서 유실돼 같은 토큰으로 다시 요청하는 정상 상황을 탈취로 오인하지 않게 한다.
+ */
+export const REFRESH_GRACE_MS = 60_000;
 
 export interface RefreshFamily {
   id: string;
   accountId: number;
   current: string; // 현재 유효한 토큰의 해시
   used: string[]; // 이미 쓴 토큰 해시 (재사용 탐지)
+  /** 최근에 교체된 토큰 해시와 교체 시각 (유예 시간 안이면 받아 준다) */
+  recent?: { h: string; at: number }[];
   createdAt: number;
   expiresAt: number;
   readOnly?: boolean;
@@ -88,18 +95,23 @@ export class Auth {
     const fid = this.byToken.get(h);
     const f = fid ? this.families.get(fid) : undefined;
     if (!f) throw new GameError('UNAUTHORIZED', '다시 입장해 주세요', 401);
+    const now = Date.now();
     if (f.current !== h) {
-      // 이미 쓴 토큰이 다시 옴 → 탈취 의심, 계열 전체 폐기
-      this.revoke(f.id);
-      throw new GameError('UNAUTHORIZED', '보안을 위해 다시 입장해 주세요', 401);
+      const graced = (f.recent ?? []).some((x) => x.h === h && now - x.at <= REFRESH_GRACE_MS);
+      if (!graced) {
+        // 유예 시간이 지난 옛 토큰이 다시 옴 → 탈취 의심, 계열 전체 폐기
+        this.revoke(f.id);
+        throw new GameError('UNAUTHORIZED', '보안을 위해 다시 입장해 주세요', 401);
+      }
     }
-    if (f.expiresAt < Date.now()) {
+    if (f.expiresAt < now) {
       this.revoke(f.id);
       throw new GameError('UNAUTHORIZED', '세션이 만료됐어요', 401);
     }
     const next = crypto.randomBytes(32).toString('base64url');
     f.used.push(f.current);
     if (f.used.length > 50) f.used.shift();
+    f.recent = [...(f.recent ?? []).filter((x) => now - x.at <= REFRESH_GRACE_MS), { h: f.current, at: now }];
     f.current = sha(next);
     this.byToken.set(f.current, f.id);
     return { token: next, family: f };

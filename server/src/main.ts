@@ -62,13 +62,18 @@ const loop = setInterval(() => {
   }
 }, 10);
 
-const saver = setInterval(() => {
+const save = () => {
   try {
     saveState(config.dataDir, game, runtime, auth);
   } catch (e) {
     console.error('[save]', e);
   }
-}, 30_000);
+};
+const saver = setInterval(save, config.snapshotSec * 1000);
+// 단계가 바뀌는 순간(개장·마감 경매·종료)은 바로 저장한다
+game.on('phase', save);
+// 부팅 직후(사전 시뮬레이션 결과 포함) 바로 한 번 저장한다
+save();
 
 const checker = setInterval(() => {
   const p = game.checkIntegrity();
@@ -98,9 +103,9 @@ function shutdown() {
     console.error(e);
   }
   ws.close();
-  game.ledger.close();
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 2000).unref();
+  // 장부 CSV의 남은 줄을 다 쓴 뒤에 끝낸다 (연결이 늦게 닫혀도 3초 뒤에는 끝낸다)
+  Promise.all([game.ledger.close(), new Promise<void>((r) => server.close(() => r()))]).then(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

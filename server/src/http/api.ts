@@ -36,6 +36,18 @@ export interface App {
 
 const REFRESH_COOKIE = 'rt';
 
+/**
+ * IP 기준 속도 제한. 현장에서는 참가자 100여 명이 공유기 IP 하나를 함께 쓰므로,
+ * IP 제한은 '공격 차단용 상한'으로만 넉넉하게 두고 실제 제한은 닉네임·세션 단위로 건다.
+ */
+export const IP_LIMITS = {
+  enter: { perSec: 300 / 60, burst: 150 },
+  pinFail: { perSec: 60 / 60, burst: 60 },
+  refresh: { perSec: 600 / 60, burst: 200 },
+  nickname: { perSec: 30, burst: 60 },
+  time: { perSec: 20, burst: 100 },
+};
+
 export function orderView(o: Order) {
   return {
     id: o.id,
@@ -139,18 +151,22 @@ export function buildApi(app: App) {
 
   // ───────────── 입장 ─────────────
   r.post(pre + '/auth/enter', async (req, res) => {
-    rate('enter:' + req.ip, 10 / 60, 10);
+    rate('enter-ip:' + req.ip, IP_LIMITS.enter.perSec, IP_LIMITS.enter.burst);
     const b = only(req.body, ['code', 'nickname', 'pin']);
     const code = String(b.code ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
     if (code !== cfg.entryCode) throw new GameError('BAD_CODE', '입장 코드가 맞지 않아요', 403);
     const nick = String(b.nickname ?? '').normalize('NFC').trim();
     const pin = String(b.pin ?? '');
+    // 닉네임당 분당 10회 (기획서의 입장 속도 제한을 계정 단위로)
+    rate('enter-nick:' + nick.toLowerCase(), 10 / 60, 10);
     const existing = game.byNick.get(nick.toLowerCase());
     const phase = game.phase();
     if (existing) {
       if (existing.lockUntil > Date.now())
         throw new GameError('PIN_LOCKED', `PIN을 여러 번 틀렸어요. ${Math.ceil((existing.lockUntil - Date.now()) / 60000)}분 뒤에 다시 해 주세요`, 423);
       if (!existing.pinHash || !Auth.checkPin(pin, existing.pinHash, existing.pinSalt!)) {
+        // 여러 닉네임에 PIN을 돌려 대입하는 것을 막는 IP 단위 실패 한도
+        rate('pinfail-ip:' + req.ip, IP_LIMITS.pinFail.perSec, IP_LIMITS.pinFail.burst);
         existing.pinFails++;
         if (existing.pinFails >= 5) {
           existing.lockUntil = Date.now() + 5 * 60_000;
@@ -180,7 +196,7 @@ export function buildApi(app: App) {
   });
 
   r.get(pre + '/auth/nickname', (req) => {
-    rate('nick:' + req.ip, 3, 6);
+    rate('nick:' + req.ip, IP_LIMITS.nickname.perSec, IP_LIMITS.nickname.burst);
     const q = (req.query.get('q') ?? '').normalize('NFC').trim();
     const err = validNickname(q);
     if (err) return { ok: false, reason: err };
@@ -188,9 +204,14 @@ export function buildApi(app: App) {
   });
 
   r.post(pre + '/auth/refresh', (req, res) => {
-    rate('refresh:' + req.ip, 10 / 60, 10);
+    rate('refresh-ip:' + req.ip, IP_LIMITS.refresh.perSec, IP_LIMITS.refresh.burst);
     const tok = req.cookies[REFRESH_COOKIE];
     if (!tok) throw new GameError('UNAUTHORIZED', '다시 입장해 주세요', 401);
+    // 모르는 토큰은 바로 401 (속도 제한 바구니를 함께 쓰다가 429가 나면 프런트가 로그아웃하지 못하고 재시도만 한다)
+    const fam = auth.familyOf(tok);
+    if (!fam) throw new GameError('UNAUTHORIZED', '다시 입장해 주세요', 401);
+    // 세션(리프레시 계열)당 분당 10회
+    rate('refresh:' + fam.id, 10 / 60, 10);
     const { token, family } = auth.rotate(tok);
     const acc = game.accounts.get(family.accountId);
     if (!acc) throw new GameError('UNAUTHORIZED', '다시 입장해 주세요', 401);
@@ -228,7 +249,7 @@ export function buildApi(app: App) {
 
   // ───────────── 이벤트 ─────────────
   r.get(pre + '/time', (req) => {
-    rate('time:' + req.ip, 2, 4);
+    rate('time:' + req.ip, IP_LIMITS.time.perSec, IP_LIMITS.time.burst);
     return { now: clock.now() };
   });
   r.get(pre + '/event', () => game.eventInfo());

@@ -3,7 +3,10 @@ import { goto } from '$app/navigation';
 
 let accessToken = '';
 let accessExp = 0;
-let refreshing: Promise<boolean> | null = null;
+/** 'ok' 갱신됨 · 'denied' 세션 없음(다시 입장 필요) · 'retry' 일시적 실패(속도 제한·연결 끊김) */
+export type RefreshResult = 'ok' | 'denied' | 'retry';
+let refreshing: Promise<RefreshResult> | null = null;
+let retryAfterUntil = 0;
 
 export class ApiError extends Error {
   constructor(
@@ -43,22 +46,37 @@ export function clearToken() {
   accessExp = 0;
 }
 
-export async function refresh(): Promise<boolean> {
+/**
+ * 리프레시 쿠키로 액세스 토큰을 다시 받는다. 같은 페이지 안의 동시 호출은 하나로 묶는다.
+ * 서버가 401로 '세션 없음'이라고 답할 때만 'denied'이고, 속도 제한·서버 오류·연결 끊김은 'retry'다.
+ */
+export async function refreshSession(): Promise<RefreshResult> {
   if (refreshing) return refreshing;
-  refreshing = (async () => {
+  if (Date.now() < retryAfterUntil) return 'retry';
+  refreshing = (async (): Promise<RefreshResult> => {
     try {
       const r = await fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'same-origin' });
-      if (!r.ok) return false;
+      if (r.status === 401) return 'denied';
+      if (!r.ok) {
+        const ra = Number(r.headers.get('Retry-After'));
+        retryAfterUntil = Date.now() + (Number.isFinite(ra) && ra > 0 ? ra * 1000 : 2000);
+        return 'retry';
+      }
       const j = await r.json();
       setToken(j.accessToken, j.expiresAt);
-      return true;
+      return 'ok';
     } catch {
-      return false;
+      return 'retry';
     } finally {
       setTimeout(() => (refreshing = null), 0);
     }
   })();
   return refreshing;
+}
+
+/** 예전 호출부용: 갱신에 성공했는지만 돌려준다 */
+export async function refresh(): Promise<boolean> {
+  return (await refreshSession()) === 'ok';
 }
 
 export const newKey = () =>
@@ -85,7 +103,12 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
     throw new ApiError('NETWORK', MESSAGES.NETWORK, 0);
   }
   if (r.status === 401 && opts.auth !== false && opts.retry !== false) {
-    if (await refresh()) return api(path, { ...opts, retry: false, key: opts.key ? headers['Idempotency-Key'] : undefined });
+    const rr = await refreshSession();
+    if (rr === 'ok') return api(path, { ...opts, retry: false, key: opts.key ? headers['Idempotency-Key'] : undefined });
+    if (rr === 'retry') {
+      // 갱신이 잠깐 막혔을 뿐 세션은 살아 있을 수 있다: 로그아웃하지 않고 다시 시도하게 한다
+      throw new ApiError('NETWORK', MESSAGES.NETWORK, 0);
+    }
     clearToken();
     if (!location.pathname.startsWith('/login')) goto('/login');
   }
