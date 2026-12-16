@@ -902,8 +902,19 @@ function buildAdmin(app: App, r: Router) {
         game.extendedMs += ext;
       }
     }
-    if (b.t0) game.t0 = Number(b.t0);
-    if (b.endsAt) game.endsAt = Number(b.endsAt);
+    return game.eventInfo();
+  });
+  // 일정 조정: 개장 시각(개장 전) / 마감 시각(마감 경매 전). 시각은 ms 타임스탬프
+  r.post(pre + '/event/schedule', (req) => {
+    guard(req, 'schedule', req.body);
+    const b = req.body ?? {};
+    const num = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : Number(v));
+    const ch = game.reschedule({ openAt: num(b.openAt), endsAt: num(b.endsAt), keepLength: b.keepLength !== false });
+    const hm = (t: number) => new Date(t).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
+    if (ch.open) game.feed({ kind: 'notice', text: game.t0 <= clock.now() + 1000 ? '지금 개장해요!' : `개장 시각이 ${hm(game.t0)}로 바뀌었어요` });
+    if (ch.end) game.feed({ kind: 'notice', text: `마감 시각이 ${hm(game.endsAt)}로 바뀌었어요` });
+    // 열려 있는 화면들이 새 시각을 바로 받도록 (스냅샷도 이때 저장된다)
+    if (ch.open || ch.end) game.emit('phase', game.phase());
     return game.eventInfo();
   });
   r.get(pre + '/integrity', (req) => {

@@ -189,3 +189,46 @@ test('운영자는 VI를 끄고 켜고 기준을 바꿀 수 있고, 설정은 �
   loadState(dir, g2, new AgentRuntime(g2, 1), new Auth());
   assert.deepEqual(g2.ex.vi, { on: true, move: 0.15, windowMs: 60_000, durationMs: 30_000 });
 });
+
+test('운영자 일정 조정: 개장 전에는 개장을, 마감 경매 전에는 마감을 바꾸고 이상한 값은 거부한다', async () => {
+  const token = 'schedule-test-token-0123456789abcdefghij';
+  const { app, call } = makeApp({ adminToken: token });
+  const auth = { authorization: 'Bearer ' + token };
+  const g = app.game;
+  const now = Date.now();
+  // 개장 전 상태로: 10분 뒤 개장, 6시간
+  g.t0 = now + 10 * 60_000;
+  g.endsAt = g.t0 + 6 * 3_600_000;
+  const len = g.endsAt - g.t0;
+
+  // 개장을 30분 미루면 마감도 같이 밀린다
+  let r = await call('POST', '/admin/v1/event/schedule', { body: { openAt: now + 40 * 60_000 }, headers: auth });
+  assert.equal(r.status, 200);
+  assert.equal(g.t0, now + 40 * 60_000);
+  assert.equal(g.endsAt - g.t0, len);
+
+  // 지금보다 이른 개장 = 지금 개장
+  r = await call('POST', '/admin/v1/event/schedule', { body: { openAt: now - 60_000 }, headers: auth });
+  assert.equal(r.status, 200);
+  assert.ok(Math.abs(g.t0 - Date.now()) < 2000);
+  assert.equal(g.phase(), 'open');
+
+  // 개장 뒤에는 개장 시각을 못 바꾼다
+  r = await call('POST', '/admin/v1/event/schedule', { body: { openAt: Date.now() + 60 * 60_000 }, headers: auth });
+  assert.equal(r.status, 409);
+
+  // 마감을 2시간 뒤로 당긴다
+  const end2 = Date.now() + 2 * 3_600_000;
+  r = await call('POST', '/admin/v1/event/schedule', { body: { endsAt: end2 }, headers: auth });
+  assert.equal(r.status, 200);
+  assert.equal(g.endsAt, end2);
+
+  // 마감 경매가 1분 안에 시작되는 마감, 정규 거래 10분 미만은 거부
+  r = await call('POST', '/admin/v1/event/schedule', { body: { endsAt: Date.now() + g.cfg.closingMs + 10_000 }, headers: auth });
+  assert.equal(r.status, 400);
+  assert.equal(g.endsAt, end2, '거부되면 그대로');
+
+  // 토큰 없으면 거부
+  r = await call('POST', '/admin/v1/event/schedule', { body: { endsAt: end2 + 3_600_000 } });
+  assert.equal(r.status, 403);
+});

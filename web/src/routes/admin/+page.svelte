@@ -189,6 +189,32 @@
   // ───────── 공지·이벤트 ─────────
   let notice = $state('');
   let extendMin = $state(10);
+  // 일정 바꾸기: datetime-local 값(이 기기의 시간대)과 ms 사이 변환
+  const toLocalInput = (t: number) => {
+    const d = new Date(t);
+    const p2 = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  };
+  let openInput = $state('');
+  let endInput = $state('');
+  let keepLength = $state(true);
+  // 서버 값이 바뀔 때마다 입력칸을 새 값으로 맞춘다
+  let seenOpen = 0;
+  let seenEnd = 0;
+  $effect(() => {
+    if (ev?.t0 && ev.t0 !== seenOpen) {
+      seenOpen = ev.t0;
+      openInput = toLocalInput(ev.t0);
+    }
+    if (ev?.endsAt && ev.endsAt !== seenEnd) {
+      seenEnd = ev.endsAt;
+      endInput = toLocalInput(ev.endsAt);
+    }
+  });
+  const fmtWhen = (t: number) => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  function schedule(body: Record<string, unknown>, label: string, confirmText: string) {
+    return act(label, () => admin('/event/schedule', { method: 'POST', body }), confirmText);
+  }
 
   // ───────── 감사 로그 ─────────
   let audit = $state<any[]>([]);
@@ -666,6 +692,46 @@
               <span>실제 마감</span><b class="num">{ev.closedAt ? clock(ev.closedAt) : `명목 마감 뒤 0~${Math.round((ev.randomEndMaxMs ?? 30000) / 1000)}초 (비공개)`}</b>
               <span>서버 시드 해시</span><b class="mono">{ev.seedHash ? ev.seedHash.slice(0, 16) + '…' : '개장 때 공개'}</b>
             </div>
+            {#if ev.phase === 'lobby' || ev.phase === 'presim'}
+              <h3>개장 시각 바꾸기</h3>
+              <div class="inline">
+                <input type="datetime-local" bind:value={openInput} aria-label="새 개장 시각" />
+                <button
+                  disabled={busy || !openInput}
+                  onclick={() => {
+                    const t = new Date(openInput).getTime();
+                    schedule({ openAt: t, keepLength }, '개장 시각 변경', `개장을 ${fmtWhen(t)}로 바꿀까요?${keepLength ? '\n마감도 같은 만큼 옮겨요.' : ''}\n참가자에게 전체 공지가 나가요.`);
+                  }}>바꾸기</button
+                >
+                <button class="danger" disabled={busy} onclick={() => schedule({ openAt: Date.now(), keepLength }, '지금 개장', `지금 바로 개장할까요?${keepLength ? '\n마감도 같은 만큼 앞당겨요.' : ''}`)}>지금 개장</button>
+              </div>
+              <label class="check small"><input type="checkbox" bind:checked={keepLength} /> 이벤트 길이 유지 (마감도 같이 옮기기)</label>
+            {/if}
+            {#if ev.phase !== 'closing' && ev.phase !== 'closed'}
+              <h3>마감 시각 바꾸기</h3>
+              <div class="inline">
+                {#each [-60, -30, 30, 60] as m}
+                  <button
+                    disabled={busy}
+                    onclick={() => {
+                      const t = ev.endsAt + m * 60_000;
+                      schedule({ endsAt: t }, `마감 ${m > 0 ? '+' : ''}${m}분`, `마감을 ${Math.abs(m)}분 ${m > 0 ? '늦춰' : '당겨'} ${fmtWhen(t)}로 바꿀까요?\n참가자에게 전체 공지가 나가요.`);
+                    }}>{m > 0 ? '+' : '−'}{Math.abs(m)}분</button
+                  >
+                {/each}
+              </div>
+              <div class="inline">
+                <input type="datetime-local" bind:value={endInput} aria-label="새 마감 시각" />
+                <button
+                  disabled={busy || !endInput}
+                  onclick={() => {
+                    const t = new Date(endInput).getTime();
+                    schedule({ endsAt: t }, '마감 시각 변경', `마감을 ${fmtWhen(t)}로 바꿀까요?\n마감 경매는 그 ${Math.round((ev.endsAt - ev.closingAt) / 60_000)}분 전에 시작돼요. 참가자에게 전체 공지가 나가요.`);
+                  }}>바꾸기</button
+                >
+              </div>
+              <p class="sub small">시각은 이 컴퓨터의 시간대 기준이에요. 마감 경매가 시작되면 더는 바꿀 수 없어요(아래 종료 연장만 가능). 정규 거래는 최소 10분이어야 해요.</p>
+            {/if}
             <h3>종료 연장</h3>
             <p class="sub small">장애로 시장을 멈췄을 때만 쓰세요. 이벤트 전체에서 합계 30분까지만 늘릴 수 있어요.</p>
             <div class="inline">
@@ -1114,6 +1180,12 @@
   }
   .vi-in input[aria-invalid='true'] {
     border-color: var(--danger);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
   }
   .knob {
     display: grid;

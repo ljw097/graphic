@@ -806,6 +806,41 @@ export class Game extends EventEmitter implements ExchangeHost {
     this.rumorPlan = times.sort((a, b) => a - b);
   }
 
+  /**
+   * 운영자 일정 조정. 개장 전에는 개장 시각을, 마감 경매 전에는 마감 시각을 바꿀 수 있다.
+   * - openAt: 지금보다 이르면 지금 개장. 개장 시각을 옮기면 기본으로 마감도 같은 만큼 옮긴다(keepLength).
+   * - endsAt: 마감 경매가 시작되기 전에만. 바뀐 마감은 지금부터 마감 경매 길이 + 1분 뒤보다 늦어야 한다.
+   */
+  reschedule(p: { openAt?: number; endsAt?: number; keepLength?: boolean }) {
+    const now = clock.now();
+    const ph = this.phase(now);
+    const MIN_OPEN_MS = 10 * 60_000; // 정규 거래는 최소 10분
+    let t0 = this.t0;
+    let endsAt = this.endsAt;
+    if (p.openAt !== undefined) {
+      if (!Number.isFinite(p.openAt)) throw new GameError('BAD_REQUEST', '개장 시각을 읽지 못했어요');
+      if (ph !== 'lobby' && ph !== 'presim') throw new GameError('BAD_PHASE', '이미 개장해서 개장 시각은 바꿀 수 없어요', 409);
+      const next = Math.max(now, p.openAt);
+      if (p.keepLength !== false && p.endsAt === undefined) endsAt += next - t0;
+      t0 = next;
+    }
+    if (p.endsAt !== undefined) {
+      if (!Number.isFinite(p.endsAt)) throw new GameError('BAD_REQUEST', '마감 시각을 읽지 못했어요');
+      if (ph === 'closing' || ph === 'closed') throw new GameError('BAD_PHASE', '마감 경매가 시작돼서 마감 시각은 바꿀 수 없어요', 409);
+      endsAt = p.endsAt;
+    }
+    if (endsAt - this.cfg.closingMs - t0 < MIN_OPEN_MS)
+      throw new GameError('BAD_REQUEST', `정규 거래가 10분은 있어야 해요 (마감 경매 ${Math.round(this.cfg.closingMs / 60_000)}분 별도)`);
+    if (endsAt - this.cfg.closingMs < now + 60_000) throw new GameError('BAD_REQUEST', '마감 경매가 1분 뒤 이후에 시작되도록 정해 주세요');
+    // 예정된 소문도 개장 시각만큼 옮기고, 새 마감에 걸리는 것은 뺀다
+    const shift = t0 - this.t0;
+    this.rumorPlan = this.rumorPlan.map((x) => x + shift).filter((x) => x < endsAt - this.cfg.closingMs - 10 * 60_000);
+    const changed = { open: t0 !== this.t0, end: endsAt !== this.endsAt };
+    this.t0 = t0;
+    this.endsAt = endsAt;
+    return changed;
+  }
+
   startRumor(kind?: Rumor['kind'], level?: number) {
     const kinds: Rumor['kind'][] = ['collectors', 'dump0', 'mining', 'defect', 'whale'];
     const k = kind ?? kinds[Math.floor(Math.random() * kinds.length)];

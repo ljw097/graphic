@@ -126,6 +126,24 @@ web/      SvelteKit 2 + Svelte 5 (정적 SPA, adapter-static), PWA
 - **재시작**: 상태는 `SNAPSHOT_SEC`마다 저장되므로, 서버가 죽으면 마지막 저장 뒤의 거래·강화는 되돌아갑니다. 다만 사람의 강화 번호는 강화할 때마다 `data/enhance-nonce.log`에 바로 기록되므로, 이미 본 강화 결과가 다시 나오지 않습니다. 장부·주문·체결·계정 번호도 장부 CSV 끝에서 읽어 겹치지 않게 합니다. 되돌아간 구간의 장부 줄은 `restore` 줄로 무효 표시됩니다.
 - **새 이벤트**: `DATA_DIR`에 `state.json`이 있으면 그 상태에서 이어서 시작합니다. 리허설 뒤 실제 이벤트 전에는 데이터 폴더를 비우세요.
 
+## 서버 컨트롤 (`ops.sh`)
+
+운영 서버(Docker + nginx)는 이 컴퓨터에서 `./ops.sh`로 다룹니다. SSH 별칭 `oci`(바꾸려면 `OPS_HOST`)로 접속해요.
+
+```bash
+./ops.sh status                 # 단계·개장·마감·참가자
+./ops.sh logs -f                # 로그 계속 보기
+./ops.sh restart                # 재시작 (데이터 유지)
+./ops.sh deploy                 # 지금 커밋을 빌드해 올리기 (데이터 유지)
+./ops.sh reset --in 10 --hours 6               # 데이터 지우고 10분 뒤 개장, 6시간
+./ops.sh reset --open "2026-12-20 13:00" --backup   # 그 시각(한국 시간) 개장, 지우기 전 백업
+./ops.sh deploy --reset --in 5  # 올리면서 새 이벤트
+./ops.sh env set ENTRY_CODE=ABC1234             # 설정 바꾸고 재시작
+./ops.sh code | token           # 입장 코드 / 관리자 토큰
+```
+
+이벤트가 돌아가는 중에 개장·마감 시각만 옮길 때는 운영자 화면 **공지·이벤트 → 이벤트 시간**에서 바꿉니다(개장 전: 개장 시각·지금 개장, 마감 경매 전: 마감 ±30·60분이나 시각 지정). 바뀌면 참가자에게 전체 공지가 나갑니다. 서버 설정 파일은 `deploy/`에 있습니다.
+
 ## 운영자 화면
 
 `/admin`을 열고 `ADMIN_TOKEN` 값을 넣으면 됩니다. 노트북 화면 기준이고, 토큰은 그 탭의 `sessionStorage`에만 남아 탭을 닫으면 지워집니다. 틀린 토큰은 IP당 분당 10회까지만 받습니다.
