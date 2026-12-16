@@ -1,0 +1,13 @@
+{
+  "name": "card-exchange",
+  "private": true,
+  "workspaces": ["server", "web"],
+  "scripts": {
+    "build": "npm run build -w web",
+    "start": "npm run start -w server",
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "check": "npm run check -w server",
+    "test": "npm test -w server"
+  }
+}

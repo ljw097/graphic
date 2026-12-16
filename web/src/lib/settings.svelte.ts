@@ -1,0 +1,97 @@
+// 화면 설정: 기기에 저장 + 서버에 동기화
+import { api } from './api';
+
+export interface Prefs {
+  enhanceFx: 'full' | 'fast' | 'off';
+  particles: boolean;
+  shake: boolean;
+  flash: boolean;
+  reduce: 'auto' | 'on' | 'off';
+  broadcast: 'all' | '18' | 'off';
+  sound: boolean;
+  volume: number;
+  haptics: boolean;
+  theme: 'auto' | 'light' | 'dark';
+  updown: 'red' | 'green';
+  expert: boolean;
+  saver: boolean;
+  favorites: number[];
+  marketHint: boolean;
+}
+
+const DEFAULTS: Prefs = {
+  enhanceFx: 'full',
+  particles: true,
+  shake: true,
+  flash: true,
+  reduce: 'auto',
+  broadcast: 'all',
+  sound: false,
+  volume: 0.6,
+  haptics: true,
+  theme: 'auto',
+  updown: 'red',
+  expert: false,
+  saver: false,
+  favorites: [],
+  marketHint: true,
+};
+
+function load(): Prefs {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('prefs') ?? '{}') };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export const prefs = $state<Prefs>(typeof localStorage !== 'undefined' ? load() : { ...DEFAULTS });
+
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+export function savePrefs(remote = true) {
+  localStorage.setItem('prefs', JSON.stringify(prefs));
+  applyPrefs();
+  if (!remote) return;
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => api('/me/settings', { method: 'PUT', body: { prefs: { ...prefs } }, key: true }).catch(() => {}), 800);
+}
+
+export function mergeRemote(p: Partial<Prefs> | undefined) {
+  if (!p || typeof p !== 'object') return;
+  for (const k of Object.keys(DEFAULTS) as (keyof Prefs)[]) if (k in p) (prefs as any)[k] = (p as any)[k];
+  savePrefs(false);
+}
+
+const mq = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-color-scheme: dark)') : null;
+const rq = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+export function reduced() {
+  return prefs.reduce === 'on' || (prefs.reduce === 'auto' && !!rq?.matches);
+}
+export function applyPrefs() {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const dark = prefs.theme === 'dark' || (prefs.theme === 'auto' && !!mq?.matches);
+  root.dataset.theme = dark ? 'dark' : 'light';
+  root.dataset.updown = prefs.updown;
+  root.dataset.reduce = reduced() ? '1' : '0';
+  document.querySelector('meta[name=theme-color]:not([media])')?.remove();
+}
+mq?.addEventListener?.('change', applyPrefs);
+rq?.addEventListener?.('change', applyPrefs);
+
+export const fx = {
+  get particles() {
+    return prefs.particles && !reduced();
+  },
+  get shake() {
+    return prefs.shake && !reduced();
+  },
+  get flash() {
+    return prefs.flash && !reduced();
+  },
+  get enhanceMs() {
+    if (prefs.enhanceFx === 'off') return 0;
+    if (prefs.enhanceFx === 'fast' || reduced()) return 600;
+    return 1800;
+  },
+};
