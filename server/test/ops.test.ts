@@ -12,7 +12,7 @@ import { Auth, REFRESH_GRACE_MS } from '../src/auth.ts';
 import { RateLimiter, GameError } from '../src/util.ts';
 import { buildApi, type App } from '../src/http/api.ts';
 import { clientIp } from '../src/http/server.ts';
-import { recoverFromJournals } from '../src/persist.ts';
+import { recoverFromJournals, saveState, loadState } from '../src/persist.ts';
 import type { Req, Res } from '../src/http/router.ts';
 
 function openGame(persist = false, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gpu-ops-'))) {
@@ -21,11 +21,13 @@ function openGame(persist = false, dir = fs.mkdtempSync(path.join(os.tmpdir(), '
   return { g: new Game(cfg as any, persist), dir, cfg };
 }
 
-function makeApp() {
-  const { g, cfg } = openGame();
+function makeApp(over: Record<string, unknown> = {}) {
+  const o = openGame();
+  const g = o.g;
+  const cfg = { ...o.cfg, ...over };
   const app: App = { game: g, runtime: new AgentRuntime(g, 1), auth: new Auth(), cfg: cfg as any, limiter: new RateLimiter() };
   const router = buildApi(app);
-  const call = async (method: string, p: string, opts: { body?: unknown; ip?: string; cookies?: Record<string, string> } = {}) => {
+  const call = async (method: string, p: string, opts: { body?: unknown; ip?: string; cookies?: Record<string, string>; headers?: Record<string, string> } = {}) => {
     const m = router.match(method, p);
     assert.ok(m && m !== 'method', `route ${method} ${p}`);
     const req: Req = {
@@ -35,7 +37,7 @@ function makeApp() {
       query: new URLSearchParams(),
       params: m.params,
       body: opts.body,
-      headers: {},
+      headers: opts.headers ?? {},
       ip: opts.ip ?? '10.0.0.1',
       cookies: opts.cookies ?? {},
     };
@@ -151,4 +153,39 @@ test('재시작으로 상태가 되돌아가도 이미 본 강화 번호는 다�
   assert.notEqual(again.id, restored.id);
   await g2.ledger.close();
   assert.match(fs.readFileSync(path.join(dir, 'ledger.csv'), 'utf8'), /,restore,void /);
+});
+
+test('운영자는 VI를 끄고 켜고 기준을 바꿀 수 있고, 설정은 재시작 뒤에도 남는다', async () => {
+  const token = 'vi-test-token-0123456789abcdefghijklmnop';
+  const { app, call } = makeApp({ adminToken: token });
+  const auth = { authorization: 'Bearer ' + token };
+  const g = app.game;
+
+  const off = await call('POST', '/admin/v1/market/vi', { body: { on: false }, headers: auth });
+  assert.equal(off.status, 200);
+  assert.equal(g.ex.vi.on, false);
+  assert.equal((g.eventInfo() as any).vi.on, false, '이벤트 정보로 상태가 보인다');
+
+  const set = await call('POST', '/admin/v1/market/vi', { body: { on: true, movePct: 15, windowSec: 60, durationSec: 30 }, headers: auth });
+  assert.equal(set.status, 200);
+  assert.deepEqual(g.ex.vi, { on: true, move: 0.15, windowMs: 60_000, durationMs: 30_000 });
+
+  const bad = await call('POST', '/admin/v1/market/vi', { body: { movePct: 80 }, headers: auth });
+  assert.equal(bad.status, 400);
+  assert.equal(g.ex.vi.move, 0.15, '잘못된 값은 반영하지 않는다');
+
+  const noAuth = await call('POST', '/admin/v1/market/vi', { body: { on: false } });
+  assert.equal(noAuth.status, 403);
+  assert.equal(g.ex.vi.on, true);
+
+  const rules = await call('GET', '/api/v1/event/rules');
+  assert.equal((rules.body as any).vi.move, 0.15, '공개 규칙도 바뀐 값을 보여 준다');
+
+  // 스냅샷 → 새 게임으로 복원
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gpu-vi-'));
+  saveState(dir, g, app.runtime, app.auth);
+  const { g: g2 } = openGame(false, dir);
+  assert.equal(g2.ex.vi.move, 0.1, '복원 전에는 기본값');
+  loadState(dir, g2, new AgentRuntime(g2, 1), new Auth());
+  assert.deepEqual(g2.ex.vi, { on: true, move: 0.15, windowMs: 60_000, durationMs: 30_000 });
 });

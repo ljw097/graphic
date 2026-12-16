@@ -51,6 +51,7 @@ export function saveState(dir: string, game: Game, rt: AgentRuntime, auth: Auth)
       indexHistory: ex.indexHistory,
       haltAll: ex.haltAll,
       halted: [...ex.halted],
+      vi: ex.vi,
       finalPrices: ex.finalPrices,
       openOrders,
       preopen: ex.preopen.map((o) => o.id),
@@ -143,6 +144,8 @@ export function loadState(dir: string, game: Game, rt: AgentRuntime, auth: Auth)
     finalPrices: x.finalPrices,
   });
   ex.halted = new Set(x.halted);
+  // 운영자가 바꾼 VI 설정은 재시작 뒤에도 이어 간다 (예전 스냅샷에는 없으니 .env 값을 그대로 둔다)
+  if (x.vi) ex.vi = { ...ex.vi, ...x.vi };
   x.levels.forEach((s: any, i: number) => {
     const lm = ex.levels[i];
     Object.assign(lm, s);

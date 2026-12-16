@@ -155,6 +155,19 @@
 
   // ───────── 시장·AI ─────────
   let haltLevel = $state(0);
+  // 변동성 완화(VI) 기준 입력칸: 서버 값으로 채우고, 저장하면 다시 서버 값으로 맞춘다
+  let viForm = $state<{ move: number; window: number; dur: number } | null>(null);
+  $effect(() => {
+    const v = ev?.vi;
+    if (v && !viForm) viForm = { move: Math.round(v.move * 1000) / 10, window: Math.round(v.windowMs / 1000), dur: Math.round(v.durationMs / 1000) };
+  });
+  const viFormOk = $derived(!!viForm && viForm.move >= 1 && viForm.move <= 50 && viForm.window >= 10 && viForm.window <= 1800 && viForm.dur >= 10 && viForm.dur <= 1800);
+  const viDirty = $derived(
+    !!viForm && !!ev?.vi && (viForm.move !== Math.round(ev.vi.move * 1000) / 10 || viForm.window !== Math.round(ev.vi.windowMs / 1000) || viForm.dur !== Math.round(ev.vi.durationMs / 1000)),
+  );
+  function saveVi(body: Record<string, unknown>, label: string, confirmText?: string) {
+    return act(label, () => admin('/market/vi', { method: 'POST', body }).then(() => (viForm = null)), confirmText);
+  }
   let knobs = $state({ activity: 1, assembleRate: 0.8, spread: 0 });
   let knobsLoaded = false;
   $effect(() => {
@@ -455,6 +468,46 @@
                 <button class="danger" disabled={busy} onclick={() => act(`+${haltLevel} 점검`, () => admin('/market/halt', { method: 'POST', body: { level: haltLevel } }), `+${haltLevel} 카드 거래를 멈출까요?`)}>이 종목 점검</button>
               {/if}
             </div>
+          </section>
+
+          <section class="card">
+            <div class="between">
+              <h2>급등락 일시정지 (VI)</h2>
+              {#if ev?.vi}<span class="badge {ev.vi.on ? 'open' : 'closed'}">{ev.vi.on ? '켜짐' : '꺼짐'}</span>{/if}
+            </div>
+            <p class="sub small">
+              정해 둔 시간 안에 가격이 기준보다 크게 움직이면 그 종목을 잠깐 단일가 매매로 멈춰요(참가자 화면의 '잠깐 쉬는 중'). 끄면 지금 걸려 있는 일시정지도 바로 풀리고, 쌓인 주문이 한 가격에 체결돼요.
+            </p>
+            {#if ev?.vi}
+              <div class="actions">
+                {#if ev.vi.on}
+                  <button class="danger" disabled={busy} onclick={() => saveVi({ on: false }, 'VI 끄기', '급등락 일시정지를 끌까요?\n지금 멈춰 있는 종목도 바로 풀리고, 참가자에게 전체 공지가 나가요.')}>끄기</button>
+                {:else}
+                  <button class="primary" disabled={busy} onclick={() => saveVi({ on: true }, 'VI 켜기', '급등락 일시정지를 다시 켤까요?\n참가자에게 전체 공지가 나가요.')}>켜기</button>
+                {/if}
+              </div>
+            {/if}
+            {#if viForm}
+              <h3>기준</h3>
+              <div class="inline">
+                <input type="number" min="1" max="50" step="0.5" bind:value={viForm.move} aria-label="움직임 기준(%)" />
+                <span>% 넘게,</span>
+                <input type="number" min="10" max="1800" step="10" bind:value={viForm.window} aria-label="감시 시간(초)" />
+                <span>초 안에 움직이면</span>
+                <input type="number" min="10" max="1800" step="10" bind:value={viForm.dur} aria-label="정지 시간(초)" />
+                <span>초 멈춤</span>
+              </div>
+              <div class="inline">
+                <button
+                  class="primary"
+                  disabled={busy || !viFormOk || !viDirty}
+                  onclick={() => viForm && saveVi({ movePct: Number(viForm.move), windowSec: Number(viForm.window), durationSec: Number(viForm.dur) }, 'VI 기준 저장', `VI 기준을 ${viForm.move}% · ${viForm.window}초 감시 · ${viForm.dur}초 정지로 바꿀까요?`)}>기준 저장</button
+                >
+                {#if viDirty}<button disabled={busy} onclick={() => (viForm = null)}>되돌리기</button>{/if}
+                {#if viForm && !viFormOk}<span class="err small">기준은 1~50%, 시간은 10~1800초로 정해 주세요</span>{/if}
+              </div>
+              <p class="sub small">기본값: 10% · 120초 감시 · 120초 정지. 서버를 다시 켜도 여기서 바꾼 값이 남아요. 처음 값은 .env의 VI_ENABLED, VI_MOVE_PCT, VI_WINDOW_SEC, VI_DURATION_SEC로 정해요.</p>
+            {/if}
           </section>
 
           <section class="card">

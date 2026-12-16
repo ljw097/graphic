@@ -44,5 +44,15 @@ export const config = {
   /** 상태 스냅샷 주기 (초) */
   snapshotSec: Math.max(1, num('SNAPSHOT_SEC', 10)),
   allowedOrigin: env.ALLOWED_ORIGIN ?? '',
+  /**
+   * 변동성 완화(VI) 기본값. 운영자 화면에서 바꾸면 그 값이 스냅샷에 저장돼 재시작 뒤에도 이어진다.
+   * VI_ENABLED=0 이면 끈 채로 시작한다.
+   */
+  vi: {
+    on: (env.VI_ENABLED ?? '1').trim() !== '0',
+    move: num('VI_MOVE_PCT', 10) / 100,
+    windowMs: num('VI_WINDOW_SEC', 120) * 1000,
+    durationMs: num('VI_DURATION_SEC', 120) * 1000,
+  },
 };
 export type Config = typeof config;

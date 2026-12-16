@@ -164,6 +164,14 @@ export class Game extends EventEmitter implements ExchangeHost {
       this.nonceFd = fs.openSync(path.join(cfg.dataDir, NONCE_JOURNAL), 'a');
     }
     this.ex = new Exchange(this);
+    // .env의 VI 기본값 (범위를 벗어나면 부팅 때 바로 알린다)
+    if (cfg.vi) {
+      try {
+        this.ex.setVi(cfg.vi);
+      } catch (e) {
+        throw new Error(`VI 설정이 잘못됐어요: ${(e as Error).message}`);
+      }
+    }
     this.seed = crypto.randomBytes(32).toString('hex');
     this.seedHash = crypto.createHash('sha256').update(Buffer.from(this.seed, 'hex')).digest('hex');
     this.t0 = cfg.t0;
@@ -213,6 +221,7 @@ export class Game extends EventEmitter implements ExchangeHost {
       halted: this.ex.haltAll,
       haltedLevels: [...this.ex.halted],
       dealerPaused: this.dealerPaused,
+      vi: { ...this.ex.vi },
       hourMs: this.cfg.hourMs,
     };
   }

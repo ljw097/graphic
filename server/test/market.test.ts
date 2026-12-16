@@ -5,7 +5,7 @@ import { config } from '../src/config.ts';
 import { Game } from '../src/game.ts';
 import { clock } from '../src/clock.ts';
 import type { Account } from '../src/accounts.ts';
-import { LEVELS, THEO, ENHANCE_COST, DEALER_PRICE, RANDOM_END_MAX_MS, fee } from '../src/rules.ts';
+import { LEVELS, THEO, ENHANCE_COST, DEALER_PRICE, RANDOM_END_MAX_MS, fee, roundToTick } from '../src/rules.ts';
 
 /** 게임 시계를 직접 움직이는 게임. 개장 1분 뒤에서 시작한다 */
 function simGame() {
@@ -152,6 +152,69 @@ test('마감 1분 전부터는 취소·만료가 막히고, 실제 마감은 명
     g.tick(g.closesAt);
     assert.equal(g.eventInfo().closedAt, g.closesAt);
     assert.deepEqual(g.checkIntegrity(), []);
+  } finally {
+    clock.endSim();
+  }
+});
+
+test('변동성 완화(VI)는 켜고 끌 수 있고, 끄면 걸려 있던 VI도 바로 풀린다', () => {
+  const g = simGame();
+  try {
+    const lm = g.ex.levels[5];
+    const s = human(g, 'VI판매', 0, { 5: 10 });
+    const b = human(g, 'VI구매', 100_000);
+    // 끈 상태: 크게 뛰어도 멈추지 않는다
+    g.ex.setVi({ on: false });
+    sell(g, s, 5, 1, lm.bandLo);
+    buy(g, b, 5, 1, lm.bandLo);
+    sell(g, s, 5, 1, lm.bandHi);
+    buy(g, b, 5, 1, lm.bandHi);
+    assert.equal(lm.viUntil, 0, '꺼져 있으면 VI가 걸리지 않는다');
+
+    // 켠 상태: 같은 움직임에 VI가 걸린다
+    clock.advance(clock.now() + 10 * 60_000);
+    g.ex.setVi({ on: true, move: 0.1 });
+    sell(g, s, 5, 1, lm.bandLo);
+    buy(g, b, 5, 1, lm.bandLo);
+    sell(g, s, 5, 1, lm.bandHi);
+    buy(g, b, 5, 1, lm.bandHi);
+    assert.ok(lm.viUntil > clock.now(), '켜져 있으면 VI가 걸린다');
+    assert.ok(g.ex.isAuction(5), 'VI 동안은 단일가 매매');
+
+    // VI 중에 끄면 바로 풀리고 쌓인 주문이 체결된다
+    sell(g, s, 5, 1, lm.bandHi);
+    buy(g, b, 5, 1, lm.bandHi);
+    const before = lm.trades.length;
+    g.ex.setVi({ on: false });
+    assert.equal(lm.viUntil, 0);
+    assert.ok(!g.ex.isAuction(5));
+    assert.ok(lm.trades.length > before, '쌓여 있던 주문이 한 가격에 체결된다');
+
+    // 범위를 벗어난 값은 거부하고 설정은 그대로
+    assert.throws(() => g.ex.setVi({ move: 0.9 }), RangeError);
+    assert.throws(() => g.ex.setVi({ durationMs: 1000 }), RangeError);
+    assert.equal(g.ex.vi.on, false);
+    assert.equal(g.ex.vi.move, 0.1);
+  } finally {
+    clock.endSim();
+  }
+});
+
+test('VI 기준을 넓히면 같은 움직임에도 멈추지 않는다', () => {
+  const g = simGame();
+  try {
+    const lm = g.ex.levels[5];
+    const s = human(g, '넓힘판매', 0, { 5: 10 });
+    const b = human(g, '넓힘구매', 100_000);
+    g.ex.setVi({ on: true, move: 0.5 });
+    const lo = lm.bandLo;
+    const hi = roundToTick(lo * 1.4, 'down');
+    assert.ok(hi <= lm.bandHi && hi > lo * 1.1, '10%는 넘고 50%는 안 넘는 움직임');
+    sell(g, s, 5, 1, lo);
+    buy(g, b, 5, 1, lo);
+    sell(g, s, 5, 1, hi);
+    buy(g, b, 5, 1, hi);
+    assert.equal(lm.viUntil, 0);
   } finally {
     clock.endSim();
   }

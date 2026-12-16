@@ -5,7 +5,7 @@ import { Auth, validNickname } from '../auth.ts';
 import type { Account } from '../accounts.ts';
 import { powerNow, pushActivity } from '../accounts.ts';
 import type { Order } from '../market/book.ts';
-import { INTERVALS, type Interval } from '../market/exchange.ts';
+import { INTERVALS, type Interval, type ViSettings } from '../market/exchange.ts';
 import { Router, type Req, type Res } from './router.ts';
 import { GameError, RateLimiter } from '../util.ts';
 import { clock } from '../clock.ts';
@@ -253,7 +253,7 @@ export function buildApi(app: App) {
     return { now: clock.now() };
   });
   r.get(pre + '/event', () => game.eventInfo());
-  r.get(pre + '/event/rules', () => ({ ...publicRules(), entryCodeLength: 7 }));
+  r.get(pre + '/event/rules', () => ({ ...publicRules(), vi: { ...game.ex.vi }, entryCodeLength: 7 }));
 
   // ───────────── 내 정보 ─────────────
   r.get(pre + '/me', (req) => {
@@ -818,6 +818,25 @@ function buildAdmin(app: App, r: Router) {
     for (const l of levels) game.ex.uncross(l);
     game.feed({ kind: 'halt_end', text: '시장 점검이 끝났어요' });
     return { ok: true, endsAt: game.endsAt };
+  });
+  // 변동성 완화(VI) 켜기·끄기와 기준 바꾸기. 보내지 않은 값은 그대로 둔다
+  r.post(pre + '/market/vi', (req) => {
+    guard(req, 'vi', req.body);
+    const b = req.body ?? {};
+    const p: Partial<ViSettings> = {};
+    if (b.on !== undefined) p.on = b.on === true;
+    if (b.movePct !== undefined) p.move = Number(b.movePct) / 100;
+    if (b.windowSec !== undefined) p.windowMs = Number(b.windowSec) * 1000;
+    if (b.durationSec !== undefined) p.durationMs = Number(b.durationSec) * 1000;
+    const was = game.ex.vi.on;
+    try {
+      game.ex.setVi(p);
+    } catch (e) {
+      throw new GameError('BAD_REQUEST', (e as Error).message);
+    }
+    if (was && !game.ex.vi.on) game.feed({ kind: 'notice', text: '이제 가격이 급하게 움직여도 거래가 멈추지 않아요' });
+    else if (!was && game.ex.vi.on) game.feed({ kind: 'notice', text: '가격이 급하게 움직이면 다시 잠깐 쉬어 가요' });
+    return { ok: true, vi: game.ex.vi };
   });
   r.post(pre + '/dealer/pause', (req) => {
     guard(req, 'dealer-pause');

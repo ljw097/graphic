@@ -28,6 +28,10 @@ export const KNOWN_ENV = [
   'TRUST_PROXY',
   'SNAPSHOT_SEC',
   'ALLOWED_ORIGIN',
+  'VI_ENABLED',
+  'VI_MOVE_PCT',
+  'VI_WINDOW_SEC',
+  'VI_DURATION_SEC',
   'NODE_ENV',
 ] as const;
 

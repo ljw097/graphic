@@ -82,6 +82,10 @@ cp .env.example .env
 | `TRUST_PROXY` | `0` | 앞단 프록시를 몇 단 믿을지. `0`이면 `X-Forwarded-For`를 무시함(누구나 꾸밀 수 있음). 로드밸런서·Cloudflare 뒤에서는 `1` |
 | `SNAPSHOT_SEC` | `10` | 상태 스냅샷 주기(초). 부팅 직후와 단계 전환 때도 저장함 |
 | `ALLOWED_ORIGIN` | – | 다른 출처에서 접속할 때 허용할 Origin |
+| `VI_ENABLED` | `1` | 급등락 일시정지(VI). `0`이면 끈 채로 시작. 운영자 화면에서 켜고 끌 수 있음 |
+| `VI_MOVE_PCT` | `10` | VI 기준: 감시 시간 안에 이만큼(%) 넘게 움직이면 멈춤 (1~50) |
+| `VI_WINDOW_SEC` | `120` | VI 감시 시간(초, 10~1800) |
+| `VI_DURATION_SEC` | `120` | VI로 멈추는 시간(초, 10~1800) |
 
 ## 구조
 

@@ -18,6 +18,10 @@ import {
 } from '../rules.ts';
 import { clock } from '../clock.ts';
 
+export type ViSettings = { on: boolean; move: number; windowMs: number; durationMs: number };
+/** VI 설정 허용 범위 */
+export const VI_LIMITS = { move: [0.01, 0.5], windowMs: [10_000, 1_800_000], durationMs: [10_000, 1_800_000] } as const;
+
 export interface Trade {
   id: number;
   level: number;
@@ -154,6 +158,8 @@ export class Exchange {
   tradeSeq = 0;
   halted = new Set<number>();
   haltAll = false;
+  /** 변동성 완화(VI): windowMs 안에 move 넘게 움직이면 durationMs 동안 단일가 매매로 멈춘다 */
+  vi: ViSettings = { on: true, move: VI_MOVE, windowMs: VI_WINDOW_MS, durationMs: VI_DURATION_MS };
   indexBase = 0;
   index = 1000;
   indexHistory: { t: number; v: number }[] = [];
@@ -290,19 +296,43 @@ export class Exchange {
     }
   }
 
+  /**
+   * VI 설정 바꾸기. 범위를 벗어난 값은 거부한다.
+   * 끄면 지금 걸려 있는 VI도 바로 풀고 쌓인 주문을 한 가격에 체결한다.
+   */
+  setVi(p: Partial<ViSettings>): ViSettings {
+    const next = { ...this.vi, ...p };
+    if (typeof next.on !== 'boolean') throw new RangeError('on은 true/false여야 해요');
+    const inRange = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi;
+    if (!inRange(next.move, VI_LIMITS.move[0], VI_LIMITS.move[1])) throw new RangeError('VI 기준은 1~50%여야 해요');
+    if (!inRange(next.windowMs, VI_LIMITS.windowMs[0], VI_LIMITS.windowMs[1])) throw new RangeError('VI 감시 시간은 10초~30분이어야 해요');
+    if (!inRange(next.durationMs, VI_LIMITS.durationMs[0], VI_LIMITS.durationMs[1])) throw new RangeError('VI 정지 시간은 10초~30분이어야 해요');
+    this.vi = next;
+    if (!next.on && this.mode === 'continuous') {
+      for (const lm of this.levels) {
+        if (!lm.viUntil) continue;
+        lm.viUntil = 0;
+        lm.changed = true;
+        if (!this.isHalted(lm.level)) this.uncross(lm.level);
+      }
+    }
+    return this.vi;
+  }
+
   private checkVi(lm: LevelMarket, now: number) {
+    if (!this.vi.on) return;
     let lo = Infinity;
     let hi = 0;
     for (let i = lm.trades.length - 1; i >= 0; i--) {
       const t = lm.trades[i];
-      if (t.at < now - VI_WINDOW_MS) break;
+      if (t.at < now - this.vi.windowMs) break;
       if (t.price < lo) lo = t.price;
       if (t.price > hi) hi = t.price;
     }
     if (lo === Infinity) return;
     const p = lm.last;
-    if (p > lo * (1 + VI_MOVE) || p < hi * (1 - VI_MOVE)) {
-      lm.viUntil = now + VI_DURATION_MS;
+    if (p > lo * (1 + this.vi.move) || p < hi * (1 - this.vi.move)) {
+      lm.viUntil = now + this.vi.durationMs;
       lm.changed = true;
       this.host.viStarted(lm.level, lm.viUntil);
     }
