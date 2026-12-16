@@ -6,10 +6,18 @@
   import Icon from '$lib/components/Icon.svelte';
   import Button from '$lib/components/Button.svelte';
 
-  let tab = $state<'open' | 'done' | 'fills'>('open');
+  let tab = $state<'open' | 'done'>('open');
+  let fillsView = $state(false);
+  function left(at: number) {
+    const ms = at - app.now;
+    if (ms <= 0) return '곧 만료';
+    const m = Math.floor(ms / 60_000);
+    return m >= 1 ? `${m}분 남음` : `${Math.ceil(ms / 1000)}초 남음`;
+  }
   let items = $state<any[]>([]);
   let next = $state<number | null>(null);
   let loading = $state(false);
+  const fills = $derived(tab === 'done' && fillsView);
   const frozen = $derived((app.now, cancelFrozen()));
 
   const STATUS: Record<string, string> = {
@@ -25,7 +33,7 @@
     loading = true;
     try {
       const cursor = reset ? 0 : (next ?? 0);
-      const r = tab === 'fills' ? await api(`/fills?cursor=${cursor}`) : await api(`/orders?status=${tab}&cursor=${cursor}`);
+      const r = tab === 'done' && fillsView ? await api(`/fills?cursor=${cursor}`) : await api(`/orders?status=${tab}&cursor=${cursor}`);
       items = reset ? r.items : [...items, ...r.items];
       next = r.next;
     } finally {
@@ -34,6 +42,7 @@
   }
   $effect(() => {
     void tab;
+    void fillsView;
     load().catch(() => {});
     const off = on('user.orders', () => load().catch(() => {}));
     return off;
@@ -65,10 +74,15 @@
     <h1 class="t-title">내 주문</h1>
   </header>
   <div class="seg">
-    <button class:on={tab === 'open'} onclick={() => (tab = 'open')}>미체결 주문</button>
-    <button class:on={tab === 'done'} onclick={() => (tab = 'done')}>완료된 주문</button>
-    <button class:on={tab === 'fills'} onclick={() => (tab = 'fills')}>체결 내역</button>
+    <button class:on={tab === 'open'} onclick={() => (tab = 'open')}>미체결</button>
+    <button class:on={tab === 'done'} onclick={() => (tab = 'done')}>체결 완료</button>
   </div>
+  {#if tab === 'done'}
+    <div class="row t-caption">
+      <button class="chip" class:on={!fillsView} onclick={() => (fillsView = false)}>주문별</button>
+      <button class="chip" class:on={fillsView} onclick={() => (fillsView = true)}>체결 건별</button>
+    </div>
+  {/if}
 
   {#if tab === 'open' && items.length}
     <div class="between t-caption sub">
@@ -79,23 +93,27 @@
   {/if}
 
   <div class="list">
-    {#each items as o (tab === 'fills' ? `${o.orderId}-${o.at}-${o.price}` : o.id)}
+    {#each items as o (fills ? `${o.orderId}-${o.at}-${o.price}` : o.id)}
       <a class="item" href="/market/{o.level}">
         <span class="lv num">+{o.level}</span>
         <span class="mid">
           <span class="t-body">
             <b class={o.side === 'buy' ? 'up' : 'down'}>{o.side === 'buy' ? '매수' : '매도'}</b>
-            {#if tab === 'fills'}
+            {#if fills}
               <span class="num">{won(o.price)} G × {o.qty}</span>
             {:else}
               <span class="num">{o.type === 'market' ? '시장가' : `${won(o.price)} G`} × {o.qty}</span>
             {/if}
           </span>
           <span class="t-micro sub num">
-            {clock(tab === 'fills' ? o.at : o.createdAt)}
-            {#if tab === 'fills'} · 수수료 {gold(o.fee)}
-            {:else} · {STATUS[o.status] ?? o.status}{o.filled ? ` · 체결 ${o.filled}장 (평균 ${won(o.avgPrice)})` : ''}{o.tif === '1h' ? ' · 1시간' : o.tif === '10m' ? ' · 10분' : ''}{/if}
+            {clock(fills ? o.at : o.createdAt)}
+            {#if fills} · 수수료 {gold(o.fee)}
+            {:else} · {STATUS[o.status] ?? o.status}{o.filled && tab === 'done' ? ` · 체결 ${o.filled}장 (평균 ${won(o.avgPrice)})` : ''}{tab === 'open' && o.expiresAt ? ` · ${left(o.expiresAt)}` : tab === 'open' ? ' · 이벤트 끝까지' : ''}{/if}
           </span>
+          {#if tab === 'open' && o.qty > 1}
+            <span class="prog" aria-label="{o.filled}/{o.qty}장 체결"><i style="width:{(o.filled / o.qty) * 100}%"></i></span>
+            <span class="t-micro sub num">{o.filled}/{o.qty}장 체결{o.filled ? ` · 평균 ${won(o.avgPrice)} G` : ''}</span>
+          {/if}
         </span>
         {#if tab === 'open' && !frozen}
           <button
@@ -135,6 +153,19 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  .prog {
+    display: block;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .prog i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
   }
   .cancel {
     padding: 8px;

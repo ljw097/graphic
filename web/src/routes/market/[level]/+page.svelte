@@ -96,7 +96,12 @@
     savePrefs();
   }
 
+  const depth = $derived(prefs.expert ? 10 : 5);
+  /** 가진 카드를 지금 모두 매도하면 받는 대략의 금액 (최고 매수 호가 기준, 수수료 뺌) */
+  const sellAll = $derived(held > 0 && t?.bid ? held * t.bid - Math.max(1, Math.round(held * t.bid * 0.0025)) : 0);
+
   // ── 주문 시트 ──
+  let moreOpen = $state(false);
   let sheet = $state(false);
   let side = $state<'buy' | 'sell'>('buy');
   let type = $state<'market' | 'limit'>('market');
@@ -130,7 +135,7 @@
       api('/orders/quote', { method: 'POST', body: { level, side, qty } })
         .then((q) => (quote = q))
         .catch(() => (quote = null));
-    }, 250);
+    }, 300);
   });
   // 가격 정해서 예약할 때 계산 (화면에서 바로)
   const limitCalc = $derived.by(() => {
@@ -146,9 +151,15 @@
   const offTick = $derived(price > 0 && price % tickSize(price) !== 0);
   const outBand = $derived(t && price > 0 && (price < t.bandLo || price > t.bandHi));
   const totalNow = $derived(type === 'market' ? (quote?.total ?? 0) : limitCalc.total);
-  /** 총자산 대비 이번 주문 금액 비율. 30% 이상이면 큰 주문으로 보고 확인 창을 띄운다 */
-  const bigRatio = $derived(app.bal?.total ? totalNow / app.bal.total : 0);
-  const big = $derived(bigRatio >= 0.3);
+  /** 기획서 확인 단계: 매수 총액이 쓸 수 있는 골드의 50% 초과, 또는 지정가가 지금 가격보다 10% 넘게 불리할 때 */
+  const goldRatio = $derived(side === 'buy' && (app.bal?.gold ?? 0) > 0 ? totalNow / (app.bal?.gold ?? 1) : 0);
+  const refPrice = $derived(t?.price ?? 0);
+  const worse = $derived(
+    type === 'limit' && refPrice > 0 && price > 0 ? (side === 'buy' ? price / refPrice - 1 : 1 - price / refPrice) : 0,
+  );
+  const bigGold = $derived(goldRatio > 0.5);
+  const badPrice = $derived(worse > 0.1);
+  const big = $derived(bigGold || badPrice);
   const shortGold = $derived(side === 'buy' && totalNow > (app.bal?.gold ?? 0));
   const shortCards = $derived(side === 'sell' && qty > available(level));
   const invalid = $derived(qty < 1 || shortGold || shortCards || (type === 'limit' && (price < 1 || offTick || outBand)) || (type === 'market' && (!quote || quote.fillable < 1)));
@@ -173,7 +184,7 @@
       if (o.status === 'filled') toast(`+${level} 카드 ${o.filled}장을 ${side === 'buy' ? '샀어요' : '팔았어요'} · 평균 ${gold(o.avgPrice)}`, 'success');
       else if (o.filled > 0) toast(`${o.filled}장 체결, 나머지 ${o.qty - o.filled}장은 ${o.status === 'open' ? '미체결로 남아 있어요' : '취소됐어요'}`, 'success');
       else if (o.status === 'pending') toast('개장 경매에 주문을 넣었어요', 'success');
-      else if (o.status === 'open') toast('지정가 주문을 냈어요. 가격이 맞으면 체결돼요', 'success');
+      else if (o.status === 'open') toast(`${gold(o.price)}에 지정가 주문을 냈어요`, 'success');
       else toast('맞는 상대가 없어서 체결되지 않았어요');
       sheet = false;
       loadMine().catch(() => {});
@@ -218,8 +229,10 @@
           <div class="t-display num"><Price price={t.price} flash={t.flash} flashKey={t.flashAt} muted={t.noTrade} /></div>
         {/if}
         <div class="t-caption num {dir(t.changePct)}">
-          {pct(t.changePct)} <span class="sub">기준가 {won(t.ref)} G 대비</span>
+          {t.changePct > 0 ? '▲' : t.changePct < 0 ? '▼' : '–'} {pct(t.changePct)}
+          <span class="sub">{t.price === t.ref ? `기준가 ${won(t.ref)} G와 같아요` : `기준가 ${won(t.ref)} G보다 ${won(Math.abs(t.price - t.ref))} G ${t.price > t.ref ? '올랐어요' : '내렸어요'}`}</span>
         </div>
+        {#if prefs.expert}<div class="t-micro sub num">이번 시간 고가 {won(t.high)} · 저가 {won(t.low)} · 누적 거래량 {won(t.volume)}장</div>{/if}
         <div class="t-micro sub num">가격 제한 범위 {won(t.bandLo)} ~ {won(t.bandHi)} G <Hint text="기준가의 ±30% 안에서만 거래할 수 있어요. 기준가는 매시 정각에 새로 정해져요." /></div>
       </div>
     </section>
@@ -251,6 +264,9 @@
       <div class="between"><span class="sub">내가 가진 카드</span><span class="num"><b class="em">{held}장</b>{app.bal?.cardsRes[level] ? ` (주문에 묶임 ${app.bal.cardsRes[level]})` : ''}</span></div>
       <div class="between"><span class="sub">평가액</span><span class="num">{gold(held * (t?.valuation ?? 0))}</span></div>
       {#if avgCost}<div class="between"><span class="sub">평균 단가</span><span class="num">{gold(avgCost)}</span></div>{/if}
+      {#if sellAll}
+        <div class="between"><span class="sub">지금 매도하면</span><span class="num">약 {gold(sellAll)}{#if avgCost}<span class="t-caption {dir(sellAll - avgCost * held)}"> ({sellAll - avgCost * held >= 0 ? '+' : '−'}{won(Math.abs(sellAll - avgCost * held))} G)</span>{/if}</span></div>
+      {/if}
       {#if level < 20}<a class="t-caption link" href="/workshop?level={level}">이 카드 강화하기 ›</a>{/if}
     </section>
   {/if}
@@ -271,14 +287,18 @@
   <div class="two">
     <section class="card book">
       <div class="between t-caption sub"><span>호가</span><Hint text="위쪽은 매도 호가, 아래쪽은 매수 호가예요. 가격을 누르면 그 가격으로 지정가 주문을 시작해요." /></div>
-      {#each [...book.asks].reverse() as [p, q] (p)}
+      {#each [...book.asks.slice(0, depth)].reverse() as [p, q] (p)}
         <button class="lvl ask" onclick={() => openSheet('buy', p)}>
           <span class="bar" style:width="{(q / maxQ) * 100}%"></span>
           <span class="num down">{won(p)}</span><span class="num">{q}</span>{#if book.mine.includes(p)}<span class="me">내 주문</span>{/if}
         </button>
       {/each}
-      <div class="mid t-micro sub num">{t?.ask && t?.bid ? `호가 차이 ${won(t.ask - t.bid)} G` : '—'}</div>
-      {#each book.bids as [p, q] (p)}
+      <div class="mid t-micro sub num">
+        {#if prefs.expert}
+          {t?.ask && t?.bid ? `스프레드 ${won(t.ask - t.bid)} G` : '—'} · 매도 잔량 {won(book.asks.reduce((a, x) => a + x[1], 0))} · 매수 잔량 {won(book.bids.reduce((a, x) => a + x[1], 0))}
+        {:else}{t?.ask && t?.bid ? `호가 차이 ${won(t.ask - t.bid)} G` : '—'}{/if}
+      </div>
+      {#each book.bids.slice(0, depth) as [p, q] (p)}
         <button class="lvl bid" onclick={() => openSheet('sell', p)}>
           <span class="bar" style:width="{(q / maxQ) * 100}%"></span>
           <span class="num up">{won(p)}</span><span class="num">{q}</span>{#if book.mine.includes(p)}<span class="me">내 주문</span>{/if}
@@ -289,7 +309,7 @@
 
     <section class="card trades">
       <div class="t-caption sub">최근 거래</div>
-      {#each trades.slice(0, 15) as x (x.id)}
+      {#each trades.slice(0, prefs.expert ? 30 : 10) as x (x.id)}
         <div class="between t-caption num tr">
           <span class="sub">{clock(x.at)}</span>
           <span class={x.side === 'buy' ? 'up' : 'down'}>{won(x.price)}</span>
@@ -311,7 +331,7 @@
 
 <div class="actions">
   <Button kind="up" onclick={() => openSheet('buy')} disabled={ph === 'closed'}>매수</Button>
-  <Button kind="down" onclick={() => openSheet('sell')} disabled={ph === 'closed' || available(level) < 1}>매도</Button>
+  <Button kind="down" onclick={() => openSheet('sell')} disabled={ph === 'closed' || available(level) < 1}>{available(level) < 1 && ph !== 'closed' ? '가진 카드가 없어요' : '매도'}</Button>
 </div>
 
 <Sheet bind:open={sheet} title="+{level} 카드 {side === 'buy' ? '매수' : '매도'}">
@@ -347,18 +367,22 @@
         <button onclick={() => (qty += 1)} aria-label="한 장 더하기">+</button>
       </span>
       <span class="row quick">
-        {#each [0.25, 0.5, 1] as f}
-          <button class="chip" onclick={() => (qty = Math.max(1, Math.floor(maxQty * f)))}>{f === 1 ? '최대' : `${f * 100}%`}</button>
+        {#each [1, 5, 10] as n}
+          <button class="chip" onclick={() => (qty = n)}>{n}</button>
         {/each}
+        <button class="chip" onclick={() => (qty = Math.max(1, maxQty))}>최대</button>
       </span>
     </label>
 
     {#if type === 'limit'}
-      <div class="seg small">
-        <button class:on={tif === 'end'} onclick={() => (tif = 'end')}>마감까지</button>
-        <button class:on={tif === '1h'} onclick={() => (tif = '1h')}>1시간</button>
-        <button class:on={tif === '10m'} onclick={() => (tif = '10m')}>10분</button>
-      </div>
+      <details class="more" bind:open={moreOpen}>
+        <summary class="t-caption sub">더 보기 · 유효기간 {tif === 'end' ? '마감까지' : tif === '1h' ? '1시간' : '10분'}</summary>
+        <div class="seg small">
+          <button class:on={tif === 'end'} onclick={() => (tif = 'end')}>마감까지</button>
+          <button class:on={tif === '1h'} onclick={() => (tif = '1h')}>1시간</button>
+          <button class:on={tif === '10m'} onclick={() => (tif = '10m')}>10분</button>
+        </div>
+      </details>
     {/if}
 
     <div class="between t-body have">
@@ -371,7 +395,7 @@
         {:else if quote.fillable < 1}<div class="danger t-caption">{side === 'buy' ? '지금은 매도 호가가 없어요' : '지금은 매수 호가가 없어요'}. 지정가 주문을 내 보세요.</div>
         {:else}
           <div class="between"><span class="sub">예상 평균 가격</span><span class="num">{gold(quote.avgPrice)}</span></div>
-          {#if quote.fillable < qty}<div class="t-micro warnc">{quote.fillable}장만 바로 체결돼요. 나머지는 취소돼요.</div>{/if}
+          {#if quote.fillable < qty}<div class="t-micro warnc">지금은 {quote.fillable}장만 {side === 'buy' ? '매수' : '매도'}할 수 있어요. 나머지는 취소돼요.</div>{/if}
           <div class="between"><span class="sub">수수료</span><span class="num">{gold(quote.fee)}</span></div>
           <div class="between"><b>{side === 'buy' ? '내는 금액' : '받는 금액'}</b><b class="num">{gold(quote.total)}</b></div>
         {/if}
@@ -380,34 +404,36 @@
         <div class="between"><span class="sub">수수료</span><span class="num">{gold(limitCalc.fee)}</span></div>
         <div class="between"><b>{side === 'buy' ? '묶이는 금액' : '받을 금액'}</b><b class="num">{gold(limitCalc.total)}</b></div>
       {/if}
+      {#if totalNow > 0}<div class="between"><span class="sub">거래 후 남는 골드</span><span class="num">{gold((app.bal?.gold ?? 0) + (side === 'buy' ? -totalNow : totalNow))}</span></div>{/if}
       {#if shortGold}<div class="t-micro danger">골드가 부족해요</div>{/if}
       {#if shortCards}<div class="t-micro danger">팔 수 있는 카드는 {available(level)}장이에요</div>{/if}
     </div>
 
-    {#if big && !invalid}<div class="t-caption warnc">총자산의 {Math.round(bigRatio * 100)}%에 해당하는 큰 주문이에요. 주문 전에 한 번 더 확인할게요.</div>{/if}
+    {#if big && !invalid}<div class="t-caption warnc">{bigGold ? `쓸 수 있는 골드의 ${Math.round(goldRatio * 100)}%를 쓰는 주문이에요.` : `지금 가격보다 ${Math.round(worse * 100)}% ${side === 'buy' ? '비싸게 매수' : '싸게 매도'}하는 주문이에요.`} 주문 전에 한 번 더 확인할게요.</div>{/if}
     <Button kind={side === 'buy' ? 'up' : 'down'} busy={submitting} disabled={invalid} onclick={() => submit()}>
-      {type === 'market' ? (side === 'buy' ? '시장가 매수' : '시장가 매도') : side === 'buy' ? '지정가 매수' : '지정가 매도'}
+      {ph === 'closing' ? '마감가로 지정가 주문' : `${qty}장 ${type === 'market' ? '시장가' : '지정가'} ${side === 'buy' ? '매수' : '매도'}`}{totalNow > 0 ? ` · ${gold(totalNow)}` : ''}
     </Button>
   </div>
 </Sheet>
 
 <Modal
   bind:open={bigOpen}
-  title="큰 주문이에요"
-  tone={bigRatio >= 0.6 ? 'danger' : 'warn'}
+  title={bigGold ? '큰 주문이에요' : '불리한 가격이에요'}
+  tone={goldRatio >= 0.8 || worse >= 0.2 ? 'danger' : 'warn'}
   confirmText={side === 'buy' ? '그래도 매수할게요' : '그래도 매도할게요'}
   cancelText="다시 볼게요"
   confirmKind={side === 'buy' ? 'up' : 'down'}
   busy={submitting}
   onconfirm={() => submit(true)}
 >
-  <p class="big-lead">이 주문 금액은 총자산의 <b class="num">{Math.round(bigRatio * 100)}%</b>예요.</p>
+  {#if bigGold}<p class="big-lead">이 주문은 쓸 수 있는 골드의 <b class="num">{Math.round(goldRatio * 100)}%</b>를 써요.</p>{/if}
+  {#if badPrice}<p class="big-lead">주문 가격이 지금 가격({gold(refPrice)})보다 <b class="num danger">{Math.round(worse * 100)}%</b> {side === 'buy' ? '비싸요' : '싸요'}.</p>{/if}
   <div class="card surface big-sum">
     <div class="between"><span class="sub">주문</span><b>+{level} 카드 {qty}장 {side === 'buy' ? '매수' : '매도'}</b></div>
     <div class="between"><span class="sub">방식</span><span>{type === 'market' ? '시장가' : `지정가 ${gold(price)}`}</span></div>
     {#if type === 'market' && quote}<div class="between"><span class="sub">예상 평균 가격</span><span class="num">{gold(quote.avgPrice)}</span></div>{/if}
     <div class="between"><span class="sub">{side === 'buy' ? '내는 금액' : '받는 금액'} (수수료 포함)</span><b class="num">{gold(totalNow)}</b></div>
-    <div class="between"><span class="sub">내 총자산</span><span class="num">{gold(app.bal?.total)}</span></div>
+    {#if side === 'buy'}<div class="between"><span class="sub">주문 후 쓸 수 있는 골드</span><span class="num">{gold((app.bal?.gold ?? 0) - totalNow)}</span></div>{/if}
   </div>
   {#if side === 'buy'}
     <p class="t-caption sub">한 종목에 자산이 몰리면 가격이 떨어질 때 손실이 커요. 가격과 수량을 다시 확인해 주세요.</p>
@@ -569,6 +595,15 @@
   }
   .quick .chip {
     height: 30px;
+  }
+  .more summary {
+    cursor: pointer;
+    min-height: 32px;
+    display: flex;
+    align-items: center;
+  }
+  .more .seg {
+    margin-top: 6px;
   }
   .calc {
     display: flex;

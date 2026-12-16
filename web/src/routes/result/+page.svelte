@@ -129,13 +129,17 @@
       <span class="t-display num big">{shownRank || '–'}<small>위</small></span>
       <span class="t-caption sub">사람 참가자 {r.of}명 중</span>
     </div>
-    <div class="card stats t-body">
-      <div class="between"><span class="sub">최종 자산</span><b class="num">{gold(r.total)}</b></div>
-      <div class="between"><span class="sub">시작 대비</span><span class="num {dir(r.change)}">{pct(r.change)}</span></div>
-      <div class="between"><span class="sub">최고로 만든 카드</span><span class="num" style:color={gradeInk(maxLv)}>+{maxLv}</span></div>
-      <div class="between"><span class="sub">강화</span><span class="num">{enhTries}번 (성공 {r.stats.enhanceOk} · 타버림 {r.stats.enhanceBurn})</span></div>
-      <div class="between"><span class="sub">조립한 +0 카드</span><span class="num">{won(r.stats.assembled)}장</span></div>
-      <div class="between"><span class="sub">거래</span><span class="num">{won(r.stats.trades)}번</span></div>
+    <div class="card between t-body">
+      <span class="sub">최종 자산</span>
+      <span><b class="num">{gold(r.total)}</b> <span class="num t-caption {dir(r.change)}">{pct(r.change)}</span></span>
+    </div>
+    <div class="sgrid">
+      <div class="card scell"><span class="t-micro sub">최고로 만든 카드</span><b class="num" style:color={gradeInk(maxLv)}>+{maxLv}</b></div>
+      <div class="card scell"><span class="t-micro sub">강화</span><b class="num">{won(enhTries)}번</b><span class="t-micro sub num">성공 {r.stats.enhanceOk} · 타버림 {r.stats.enhanceBurn}</span></div>
+      <div class="card scell"><span class="t-micro sub">조립한 +0 카드</span><b class="num">{won(r.stats.assembled)}장</b></div>
+      <div class="card scell"><span class="t-micro sub">체결</span><b class="num">{won(r.stats.trades)}번</b></div>
+      <div class="card scell"><span class="t-micro sub">한 번에 가장 큰 수익</span><b class="num {dir(r.stats.bestProfit ?? 0)}">{gold(r.stats.bestProfit ?? 0)}</b></div>
+      <div class="card scell"><span class="t-micro sub">매입상에 판 카드</span><b class="num">{won(r.stats.dealer ?? 0)}장</b></div>
     </div>
 
     {#if top.length}
@@ -174,6 +178,24 @@
   .rank small {
     font-size: 24px;
     margin-left: 4px;
+  }
+  .sgrid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  @media (min-width: 640px) {
+    .sgrid {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+  .scell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .scell b {
+    font-size: 20px;
   }
   .stats {
     display: flex;
