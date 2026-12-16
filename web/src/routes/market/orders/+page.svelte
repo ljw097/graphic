@@ -111,7 +111,7 @@
             {:else} · {STATUS[o.status] ?? o.status}{o.filled && tab === 'done' ? ` · 체결 ${o.filled}장 (평균 ${won(o.avgPrice)})` : ''}{tab === 'open' && o.expiresAt ? ` · ${left(o.expiresAt)}` : tab === 'open' ? ' · 이벤트 끝까지' : ''}{/if}
           </span>
           {#if tab === 'open' && o.qty > 1}
-            <span class="prog" aria-label="{o.filled}/{o.qty}장 체결"><i style="width:{(o.filled / o.qty) * 100}%"></i></span>
+            <span class="prog" role="progressbar" aria-valuemin="0" aria-valuemax={o.qty} aria-valuenow={o.filled} aria-valuetext="{o.qty}장 중 {o.filled}장 체결" aria-label="체결 진행"><i style="width:{(o.filled / o.qty) * 100}%"></i></span>
             <span class="t-micro sub num">{o.filled}/{o.qty}장 체결{o.filled ? ` · 평균 ${won(o.avgPrice)} G` : ''}</span>
           {/if}
         </span>

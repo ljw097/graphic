@@ -493,7 +493,7 @@
         <div class="res"><span class="t-caption sub">결과를 확인하는 중이에요</span></div>
       {:else if selected >= 0}
         <div class="info">
-          <div class="cur num" aria-label="현재 +{selected} 카드{selected < 20 ? `, 성공하면 +${selected + 1}` : ''}">
+          <div class="cur num">
             <span class="lvbox"><span class="t-micro sub">현재 강화</span><b class="lv" style:color={selected < 5 ? null : gradeInk(selected)}>+{selected}</b></span>
             {#if selected < 20}
               <span class="arrow sub" aria-hidden="true">→</span>
@@ -997,7 +997,7 @@
   .res .big {
     font-size: 28px;
     font-weight: 800;
-    animation: pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation: pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .res.ok .big {
     color: var(--success);
