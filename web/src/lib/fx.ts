@@ -1,4 +1,4 @@
-// 파티클: 화면 전체에 canvas 1개, 동시에 60개 이하
+// 파티클: 화면 전체에 canvas 1개, 동시에 90개 이하
 import { fx } from './settings.svelte';
 
 interface P {
@@ -10,7 +10,7 @@ interface P {
   max: number;
   size: number;
   color: string;
-  kind: 'spark' | 'confetti' | 'smoke' | 'dust' | 'ray';
+  kind: 'spark' | 'confetti' | 'smoke' | 'dust' | 'ray' | 'orb' | 'streak' | 'ember';
   rot: number;
   vr: number;
 }
@@ -20,7 +20,7 @@ let ctx: CanvasRenderingContext2D | null = null;
 const ps: P[] = [];
 let raf = 0;
 let last = 0;
-const MAX = 60;
+const MAX = 90;
 
 function ensure() {
   if (canvas) return;
@@ -71,13 +71,34 @@ function loop(t: number) {
       p.vy -= 10 * dt;
       p.size += 14 * dt;
     } else if (p.kind === 'dust') p.vy += 60 * dt;
+    else if (p.kind === 'streak') {
+      p.vx *= 1 - 3 * dt;
+      p.vy *= 1 - 3 * dt;
+    } else if (p.kind === 'ember') {
+      p.vy -= 40 * dt;
+      p.vx += Math.sin((p.life + p.rot * 1000) / 120) * 30 * dt;
+    }
     else if (p.kind === 'spark') p.vy += 200 * dt;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.rot += p.vr * dt;
     ctx.save();
-    ctx.globalAlpha = p.kind === 'smoke' ? 0.45 * (1 - k) : 1 - k * k;
+    ctx.globalAlpha = p.kind === 'smoke' ? 0.45 * (1 - k) : p.kind === 'orb' ? Math.min(1, k * 3) : p.kind === 'ember' ? (1 - k) * (0.6 + 0.4 * Math.sin(p.life / 40)) : 1 - k * k;
     ctx.fillStyle = p.color;
+    if (p.kind === 'orb' || p.kind === 'streak' || p.kind === 'ember') {
+      // 빛나는 알갱이: 겹칠수록 밝아진다
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = p.color;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = p.size;
+      const tail = p.kind === 'ember' ? 0.02 : 0.05;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - p.vx * tail, p.y - p.vy * tail);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     ctx.translate(p.x, p.y);
     ctx.rotate(p.rot);
     if (p.kind === 'spark') {
@@ -140,4 +161,47 @@ export function smoke(x: number, y: number, n = 15) {
 export function goldDust(n = 40) {
   for (let i = 0; i < n; i++)
     add({ x: rnd(0, innerWidth), y: rnd(-20, innerHeight * 0.3), vx: rnd(-20, 20), vy: rnd(20, 80), life: 0, max: 1600, size: rnd(1.5, 3), color: Math.random() < 0.5 ? '#F2D16B' : '#C9A227', kind: 'dust' });
+}
+/** 에너지 모으기: 둘레에서 생겨 가운데로 빨려 들어간다 */
+export function charge(x: number, y: number, n: number, color: string, r = 160) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd(0, Math.PI * 2);
+    const d = rnd(r * 0.7, r * 1.2);
+    const max = rnd(380, 560);
+    add({
+      x: x + Math.cos(a) * d,
+      y: y + Math.sin(a) * d,
+      vx: (-Math.cos(a) * d) / (max / 1000),
+      vy: (-Math.sin(a) * d) / (max / 1000),
+      life: 0,
+      max,
+      size: rnd(1.5, 3),
+      color: Math.random() < 0.3 ? '#ffffff' : color,
+      kind: 'orb',
+    });
+  }
+}
+/** 터지는 빛줄기: 가운데에서 사방으로 퍼진다 */
+export function burst(x: number, y: number, n: number, colors: string[]) {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rnd(-0.1, 0.1);
+    const v = rnd(380, 720);
+    add({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: rnd(450, 700), size: rnd(2, 3.5), color: colors[i % colors.length], kind: 'streak' });
+  }
+}
+/** 불씨: 흔들리며 위로 올라간다 */
+export function embers(x: number, y: number, n = 16) {
+  for (let i = 0; i < n; i++)
+    add({
+      x: x + rnd(-60, 60),
+      y: y + rnd(-20, 30),
+      vx: rnd(-20, 20),
+      vy: rnd(-90, -30),
+      life: rnd(0, 150),
+      max: rnd(900, 1400),
+      size: rnd(1.5, 2.5),
+      color: Math.random() < 0.5 ? '#ff8a3d' : '#ffcf5a',
+      kind: 'ember',
+      rot: Math.random(),
+    });
 }
