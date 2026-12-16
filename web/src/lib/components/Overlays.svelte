@@ -1,0 +1,118 @@
+<script lang="ts">
+  // 토스트(동시에 1개) + 전체 소식 띠
+  import { app } from '$lib/state.svelte';
+  import { gradeColor } from '$lib/format';
+  import { prefs } from '$lib/settings.svelte';
+
+  let current = $state<{ text: string; kind: string; level?: number; key: number; dur: number } | null>(null);
+  let k = 0;
+  let timer: ReturnType<typeof setTimeout>;
+  $effect(() => {
+    // 강화 연출 중에는 보류했다가 끝난 뒤 표시
+    if (current || app.holdFeed || !app.feedQueue.length) return;
+    const [next, ...rest] = app.feedQueue;
+    app.feedQueue = rest;
+    const dur = next.level === 20 ? 10_000 : 4000;
+    current = { text: next.text, kind: next.kind, level: next.level, key: ++k, dur };
+    clearTimeout(timer);
+    timer = setTimeout(() => (current = null), dur);
+  });
+  void prefs;
+</script>
+
+{#if app.toast}
+  {#key app.toast.id}
+    <div class="toast {app.toast.kind}" role="status" aria-live="polite">{app.toast.text}</div>
+  {/key}
+{/if}
+
+{#if current}
+  {#key current.key}
+    <div class="feed {current.kind}" style:--c={current.level ? gradeColor(current.level) : 'var(--text)'} role="status">
+      <span class="txt" style:animation-duration="{current.dur}ms">{current.text}</span>
+    </div>
+  {/key}
+{/if}
+
+<style>
+  .toast {
+    position: fixed;
+    top: calc(52px + var(--safe-t));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 80;
+    max-width: calc(100vw - 40px);
+    padding: 10px 16px;
+    border-radius: 999px;
+    background: var(--text);
+    color: var(--bg);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation:
+      drop 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+      out 0.3s 2.1s forwards;
+  }
+  .toast.error {
+    background: var(--danger);
+    color: #fff;
+  }
+  @keyframes drop {
+    from {
+      transform: translate(-50%, -20px);
+      opacity: 0;
+    }
+  }
+  @keyframes out {
+    to {
+      opacity: 0;
+      transform: translate(-50%, -10px);
+    }
+  }
+  .feed {
+    position: fixed;
+    top: calc(44px + var(--safe-t));
+    left: 0;
+    right: 0;
+    height: 32px;
+    z-index: 39;
+    background: color-mix(in srgb, var(--c) 10%, var(--bg));
+    border-bottom: 1px solid color-mix(in srgb, var(--c) 30%, var(--line));
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--c);
+  }
+  .feed.rumor {
+    --c: var(--warn) !important;
+  }
+  .txt {
+    white-space: nowrap;
+    padding: 0 var(--pad);
+    animation: slidein ease-out forwards;
+  }
+  @keyframes slidein {
+    0% {
+      transform: translateX(100vw);
+    }
+    12% {
+      transform: translateX(0);
+    }
+    92% {
+      transform: translateX(0);
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  @media (min-width: 1024px) {
+    .feed {
+      left: 220px;
+    }
+  }
+</style>

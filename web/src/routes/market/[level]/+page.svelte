@@ -1,0 +1,526 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { api, ApiError, newKey } from '$lib/api';
+  import { app, available, holding, serverNow, toast } from '$lib/state.svelte';
+  import { gold, won, pct, dir, clock, mss, gradeOf, gradeColor, stepTick, roundTick, tickSize } from '$lib/format';
+  import { prefs, savePrefs } from '$lib/settings.svelte';
+  import { haptic } from '$lib/haptics';
+  import { on } from '$lib/live';
+  import CardGlyph from '$lib/components/CardGlyph.svelte';
+  import LevelBadge from '$lib/components/LevelBadge.svelte';
+  import Price from '$lib/components/Price.svelte';
+  import Button from '$lib/components/Button.svelte';
+  import Sheet from '$lib/components/Sheet.svelte';
+  import Hint from '$lib/components/Hint.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+  import LineChart from '$lib/components/LineChart.svelte';
+  import CandleChart from '$lib/components/CandleChart.svelte';
+
+  const level = $derived(Math.max(0, Math.min(20, Number(page.params.level) || 0)));
+  const t = $derived(app.tickers[level]);
+  const now = $derived((app.now, serverNow()));
+  const vi = $derived(t && t.viUntil > now ? t.viUntil - now : 0);
+  const ph = $derived(app.event?.phase ?? 'lobby');
+  const canMarket = $derived(ph === 'open' && !vi && !t?.halted);
+
+  // ── 차트 ──
+  type Range = '10m' | '1h' | '6h';
+  let range = $state<Range>('1h');
+  let candleMode = $state(false);
+  let candles = $state<any[]>([]);
+  let fillMarks = $state<{ t: number; side: 'buy' | 'sell' }[]>([]);
+  const IV: Record<Range, { iv: string; ms: number }> = { '10m': { iv: '10s', ms: 600_000 }, '1h': { iv: '1m', ms: 3_600_000 }, '6h': { iv: '5m', ms: 21_600_000 } };
+  async function loadChart() {
+    const { iv, ms } = IV[range];
+    const r = await api(`/market/${level}/candles?interval=${iv}&from=${serverNow() - ms}`);
+    candles = r.candles;
+  }
+  const points = $derived(candles.map((c) => ({ t: c.t, v: c.c })));
+
+  // ── 호가·체결 ──
+  let book = $state<{ bids: [number, number][]; asks: [number, number][]; mine: number[] }>({ bids: [], asks: [], mine: [] });
+  let trades = $state<{ id: number; price: number; qty: number; at: number; side: string }[]>([]);
+  let myOrders = $state<any[]>([]);
+  const maxQ = $derived(Math.max(1, ...book.bids.map((b) => b[1]), ...book.asks.map((a) => a[1])));
+
+  async function loadMine() {
+    const [o, f] = await Promise.all([api(`/orders?status=open&level=${level}`), api('/fills')]);
+    myOrders = o.items;
+    fillMarks = f.items.filter((x: any) => x.level === level).map((x: any) => ({ t: x.at, side: x.side }));
+  }
+
+  $effect(() => {
+    void level;
+    candles = [];
+    book = { bids: [], asks: [], mine: [] };
+    trades = [];
+    loadChart().catch(() => {});
+    loadMine().catch(() => {});
+    api(`/market/${level}/orderbook`).then((b) => (book = b)).catch(() => {});
+    const offB = on(`book.${level}`, (d) => (book = { bids: d.bids, asks: d.asks, mine: d.mine ?? book.mine }));
+    const offT = on(`trades.${level}`, (d) => {
+      trades = d.snapshot ? d.trades : [...d.trades, ...trades].slice(0, 30);
+    });
+    const offO = on('user.orders', () => loadMine().catch(() => {}));
+    const iv = setInterval(() => loadChart().catch(() => {}), 10_000);
+    return () => {
+      offB();
+      offT();
+      offO();
+      clearInterval(iv);
+    };
+  });
+  $effect(() => {
+    void range;
+    loadChart().catch(() => {});
+  });
+
+  // ── 내 보유 ──
+  const held = $derived(holding(level));
+  const avgCost = $derived(app.summary?.avgCost?.[level] ?? 0);
+  const fav = $derived(prefs.favorites.includes(level));
+  function toggleFav() {
+    prefs.favorites = fav ? prefs.favorites.filter((x) => x !== level) : [...prefs.favorites, level];
+    savePrefs();
+  }
+
+  // ── 주문 시트 ──
+  let sheet = $state(false);
+  let side = $state<'buy' | 'sell'>('buy');
+  let type = $state<'market' | 'limit'>('market');
+  let qty = $state(1);
+  let price = $state(0);
+  let tif = $state<'end' | '1h' | '10m'>('end');
+  let quote = $state<any>(null);
+  let submitting = $state(false);
+  let confirmBig = $state(false);
+  let qTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function openSheet(s: 'buy' | 'sell', p?: number) {
+    side = s;
+    type = p || !canMarket ? 'limit' : 'market';
+    price = p ?? roundTick((s === 'buy' ? t?.ask || t?.price : t?.bid || t?.price) || 1);
+    qty = 1;
+    tif = 'end';
+    confirmBig = false;
+    sheet = true;
+  }
+  onMount(() => {
+    const s = page.url.searchParams.get('sheet');
+    if (s === 'buy' || s === 'sell') setTimeout(() => openSheet(s), 50);
+  });
+
+  $effect(() => {
+    if (!sheet || type !== 'market') return;
+    void qty, side, level;
+    if (qTimer) clearTimeout(qTimer);
+    qTimer = setTimeout(() => {
+      api('/orders/quote', { method: 'POST', body: { level, side, qty } })
+        .then((q) => (quote = q))
+        .catch(() => (quote = null));
+    }, 250);
+  });
+  // 가격 정해서 예약할 때 계산 (화면에서 바로)
+  const limitCalc = $derived.by(() => {
+    const amount = price * qty;
+    const f = Math.max(1, Math.round(amount * 0.0025));
+    return { amount, fee: f, total: side === 'buy' ? amount + f : amount - f };
+  });
+  const maxQty = $derived.by(() => {
+    if (side === 'sell') return available(level);
+    if (type === 'market') return quote?.maxQty ?? 0;
+    return price > 0 ? Math.floor((app.bal?.gold ?? 0) / (price * 1.0025 + 1)) : 0;
+  });
+  const offTick = $derived(price > 0 && price % tickSize(price) !== 0);
+  const outBand = $derived(t && price > 0 && (price < t.bandLo || price > t.bandHi));
+  const totalNow = $derived(type === 'market' ? (quote?.total ?? 0) : limitCalc.total);
+  const big = $derived(totalNow > (app.bal?.total ?? 0) * 0.3);
+  const shortGold = $derived(side === 'buy' && totalNow > (app.bal?.gold ?? 0));
+  const shortCards = $derived(side === 'sell' && qty > available(level));
+  const invalid = $derived(qty < 1 || shortGold || shortCards || (type === 'limit' && (price < 1 || offTick || outBand)) || (type === 'market' && (!quote || quote.fillable < 1)));
+
+  async function submit() {
+    if (invalid || submitting) return;
+    if (big && !confirmBig) {
+      confirmBig = true;
+      return;
+    }
+    submitting = true;
+    try {
+      const body: any = { level, side, type, qty };
+      if (type === 'limit') {
+        body.price = price;
+        body.tif = tif;
+      }
+      const r = await api('/orders', { method: 'POST', body, key: newKey() });
+      app.bal = { ...app.bal!, ...r.balance };
+      haptic(15);
+      const o = r.order;
+      if (o.status === 'filled') toast(`+${level} 카드 ${o.filled}장을 ${side === 'buy' ? '샀어요' : '팔았어요'} · 평균 ${gold(o.avgPrice)}`, 'success');
+      else if (o.filled > 0) toast(`${o.filled}장 체결, 나머지 ${o.qty - o.filled}장은 ${o.status === 'open' ? '줄 서서 기다려요' : '취소됐어요'}`, 'success');
+      else if (o.status === 'pending') toast('개장 경매에 예약했어요', 'success');
+      else if (o.status === 'open') toast('주문을 걸어 뒀어요. 맞는 상대가 나오면 체결돼요', 'success');
+      else toast('맞는 상대가 없어서 체결되지 않았어요');
+      sheet = false;
+      loadMine().catch(() => {});
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : '주문하지 못했어요', 'error');
+    } finally {
+      submitting = false;
+      confirmBig = false;
+    }
+  }
+  async function cancel(id: number) {
+    try {
+      await api(`/orders/${id}`, { method: 'DELETE', key: true });
+      toast('주문을 취소했어요');
+      loadMine().catch(() => {});
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : '취소하지 못했어요', 'error');
+    }
+  }
+
+  const P = $derived(app.rules?.enhance?.[level]);
+  const g = $derived(gradeOf(level));
+</script>
+
+<div class="page stack detail">
+  <header class="between top">
+    <button class="row back" onclick={() => (history.length > 1 ? history.back() : goto('/market'))} aria-label="뒤로"><Icon name="back" /></button>
+    <span class="row"><LevelBadge {level} /> <span class="t-caption sub">GP{String(level).padStart(2, '0')} · {g.name}</span></span>
+    <button class="fav" class:on={fav} onclick={toggleFav} aria-label={fav ? '관심 해제' : '관심 추가'} aria-pressed={fav}><Icon name="star" size={22} /></button>
+  </header>
+
+  {#if t}
+    <section class="head">
+      <div class="glyph"><CardGlyph {level} width={96} /></div>
+      <div>
+        {#if ph === 'closing' && t.expected}
+          <div class="t-caption sub">예상 마감가</div>
+          <Price price={t.expected} />
+        {:else}
+          <div class="t-display num"><Price price={t.price} flash={t.flash} flashKey={t.flashAt} muted={t.noTrade} /></div>
+        {/if}
+        <div class="t-caption num {dir(t.changePct)}">
+          {pct(t.changePct)} <span class="sub">이번 시간 시작 {won(t.ref)} G 대비</span>
+        </div>
+        <div class="t-micro sub num">이번 시간 가능 범위 {won(t.bandLo)} ~ {won(t.bandHi)} G <Hint text="한 시간 동안 시작 가격의 ±30% 안에서만 거래할 수 있어요. 매시 정각에 새로 정해져요." /></div>
+      </div>
+    </section>
+    {#if vi}<div class="card warn t-caption">가격이 너무 빨리 움직여서 {mss(vi)} 동안 쉬어요. 이때 낸 주문은 쉬는 시간이 끝날 때 한 번에 체결돼요.</div>{/if}
+    {#if t.halted}<div class="card warn t-caption">운영자가 이 카드 거래를 잠시 멈췄어요.</div>{/if}
+  {/if}
+
+  <section class="card">
+    <div class="between">
+      <div class="seg small">
+        {#each ['10m', '1h', '6h'] as r}
+          <button class:on={range === r} onclick={() => (range = r as Range)}>{r === '10m' ? '10분' : r === '1h' ? '1시간' : '전체'}</button>
+        {/each}
+      </div>
+      {#if prefs.expert}<button class="t-caption sub" onclick={() => (candleMode = !candleMode)}>{candleMode ? '선 그래프' : '봉 그래프'}</button>{/if}
+    </div>
+    {#if candleMode && prefs.expert}
+      <CandleChart {candles} height={220} />
+    {:else}
+      <LineChart {points} height={200} markers={fillMarks} showAxis />
+    {/if}
+  </section>
+
+  {#if held > 0}
+    <section class="card mine t-body">
+      <div class="between"><span class="sub">내가 가진 카드</span><span class="num">{held}장{app.bal?.cardsRes[level] ? ` (주문에 묶임 ${app.bal.cardsRes[level]})` : ''}</span></div>
+      <div class="between"><span class="sub">지금 가치</span><span class="num">{gold(held * (t?.valuation ?? 0))}</span></div>
+      {#if avgCost}<div class="between"><span class="sub">평균 들인 값</span><span class="num">{gold(avgCost)}</span></div>{/if}
+      {#if level < 20}<a class="t-caption link" href="/workshop?level={level}">이 카드 강화하러 가기 ›</a>{/if}
+    </section>
+  {/if}
+
+  {#if myOrders.length}
+    <section class="card">
+      <div class="t-caption sub">기다리는 내 주문</div>
+      {#each myOrders as o (o.id)}
+        <div class="between t-caption order">
+          <span class={o.side === 'buy' ? 'up' : 'down'}>{o.side === 'buy' ? '사기' : '팔기'}</span>
+          <span class="num">{won(o.price)} G × {o.qty - o.filled}{o.filled ? ` (체결 ${o.filled})` : ''}</span>
+          <button class="sub" onclick={() => cancel(o.id)}>취소</button>
+        </div>
+      {/each}
+    </section>
+  {/if}
+
+  <div class="two">
+    <section class="card book">
+      <div class="between t-caption sub"><span>줄 선 가격</span><Hint text="위 빨간 줄은 팔려는 사람, 아래 초록 줄은 사려는 사람이에요. 가격을 누르면 그 가격으로 주문을 시작해요." /></div>
+      {#each [...book.asks].reverse() as [p, q] (p)}
+        <button class="lvl ask" onclick={() => openSheet('buy', p)}>
+          <span class="bar" style:width="{(q / maxQ) * 100}%"></span>
+          <span class="num down">{won(p)}</span><span class="num">{q}</span>{#if book.mine.includes(p)}<span class="me">내 주문</span>{/if}
+        </button>
+      {/each}
+      <div class="mid t-micro sub num">{t?.ask && t?.bid ? `차이 ${won(t.ask - t.bid)} G` : '—'}</div>
+      {#each book.bids as [p, q] (p)}
+        <button class="lvl bid" onclick={() => openSheet('sell', p)}>
+          <span class="bar" style:width="{(q / maxQ) * 100}%"></span>
+          <span class="num up">{won(p)}</span><span class="num">{q}</span>{#if book.mine.includes(p)}<span class="me">내 주문</span>{/if}
+        </button>
+      {/each}
+      {#if !book.asks.length && !book.bids.length}<div class="t-caption sub">줄 선 사람이 없어요</div>{/if}
+    </section>
+
+    <section class="card trades">
+      <div class="t-caption sub">최근 거래</div>
+      {#each trades.slice(0, 15) as x (x.id)}
+        <div class="between t-caption num tr">
+          <span class="sub">{clock(x.at)}</span>
+          <span class={x.side === 'buy' ? 'up' : 'down'}>{won(x.price)}</span>
+          <span>{x.qty}</span>
+        </div>
+      {:else}
+        <div class="t-caption sub">아직 거래가 없어요</div>
+      {/each}
+    </section>
+  </div>
+
+  {#if P}
+    <section class="card t-caption sub">
+      +{level} → +{level + 1} 강화: 성공 {Math.round(P.p * 100)}% · 비용 {won(P.cost)} G
+    </section>
+  {/if}
+  <div class="spacer"></div>
+</div>
+
+<div class="actions">
+  <Button kind="up" onclick={() => openSheet('buy')} disabled={ph === 'closed'}>사기</Button>
+  <Button kind="down" onclick={() => openSheet('sell')} disabled={ph === 'closed' || available(level) < 1}>팔기</Button>
+</div>
+
+<Sheet bind:open={sheet} title="+{level} 카드 {side === 'buy' ? '사기' : '팔기'}">
+  <div class="stack os">
+    <div class="seg">
+      <button class:on={side === 'buy'} onclick={() => (side = 'buy')}>사기</button>
+      <button class:on={side === 'sell'} onclick={() => (side = 'sell')}>팔기</button>
+    </div>
+    <div class="seg">
+      <button class:on={type === 'market'} disabled={!canMarket} onclick={() => (type = 'market')}>지금 바로</button>
+      <button class:on={type === 'limit'} onclick={() => (type = 'limit')}>가격 정해서 예약</button>
+    </div>
+    {#if !canMarket && ph !== 'closed'}<div class="t-micro sub">{ph === 'lobby' ? '개장 전에는 예약만 할 수 있어요. 개장 순간 한 번에 체결돼요.' : ph === 'closing' ? '마감 경매 중에는 예약만 할 수 있어요.' : '지금은 예약만 할 수 있어요.'}</div>{/if}
+
+    {#if type === 'limit'}
+      <label class="field">
+        <span class="t-caption sub">가격 (G)</span>
+        <span class="stepper">
+          <button onclick={() => (price = stepTick(price, -1))} aria-label="한 단위 내리기">−</button>
+          <input class="num" inputmode="numeric" bind:value={price} aria-label="가격" />
+          <button onclick={() => (price = stepTick(price, 1))} aria-label="한 단위 올리기">+</button>
+        </span>
+        {#if offTick}<span class="t-micro danger">{won(tickSize(price))} G 단위로 정해 주세요 <button class="link" onclick={() => (price = roundTick(price))}>맞추기</button></span>{/if}
+        {#if outBand && t}<span class="t-micro danger">이번 시간에는 {won(t.bandLo)}~{won(t.bandHi)} G 사이만 가능해요</span>{/if}
+      </label>
+    {/if}
+
+    <label class="field">
+      <span class="between"><span class="t-caption sub">수량 (장)</span><span class="t-micro sub">최대 {won(maxQty)}장</span></span>
+      <span class="stepper">
+        <button onclick={() => (qty = Math.max(1, qty - 1))} aria-label="한 장 빼기">−</button>
+        <input class="num" inputmode="numeric" bind:value={qty} aria-label="수량" />
+        <button onclick={() => (qty += 1)} aria-label="한 장 더하기">+</button>
+      </span>
+      <span class="row quick">
+        {#each [0.25, 0.5, 1] as f}
+          <button class="chip" onclick={() => (qty = Math.max(1, Math.floor(maxQty * f)))}>{f === 1 ? '최대' : `${f * 100}%`}</button>
+        {/each}
+      </span>
+    </label>
+
+    {#if type === 'limit'}
+      <div class="seg small">
+        <button class:on={tif === 'end'} onclick={() => (tif = 'end')}>마감까지</button>
+        <button class:on={tif === '1h'} onclick={() => (tif = '1h')}>1시간</button>
+        <button class:on={tif === '10m'} onclick={() => (tif = '10m')}>10분</button>
+      </div>
+    {/if}
+
+    <div class="card calc t-body">
+      {#if type === 'market'}
+        {#if !quote}<div class="sub t-caption">계산 중…</div>
+        {:else if quote.fillable < 1}<div class="danger t-caption">{side === 'buy' ? '지금은 파는 사람이 없어요' : '지금은 사는 사람이 없어요'}. 가격을 정해서 예약해 보세요.</div>
+        {:else}
+          <div class="between"><span class="sub">예상 평균 가격</span><span class="num">{gold(quote.avgPrice)}</span></div>
+          {#if quote.fillable < qty}<div class="t-micro warnc">{quote.fillable}장만 바로 체결돼요. 나머지는 취소돼요.</div>{/if}
+          <div class="between"><span class="sub">수수료</span><span class="num">{gold(quote.fee)}</span></div>
+          <div class="between"><b>{side === 'buy' ? '내는 금액' : '받는 금액'}</b><b class="num">{gold(quote.total)}</b></div>
+        {/if}
+      {:else}
+        <div class="between"><span class="sub">금액</span><span class="num">{gold(limitCalc.amount)}</span></div>
+        <div class="between"><span class="sub">수수료</span><span class="num">{gold(limitCalc.fee)}</span></div>
+        <div class="between"><b>{side === 'buy' ? '묶어 둘 금액' : '받을 금액'}</b><b class="num">{gold(limitCalc.total)}</b></div>
+      {/if}
+      {#if shortGold}<div class="t-micro danger">골드가 부족해요 (쓸 수 있는 골드 {gold(app.bal?.gold)})</div>{/if}
+      {#if shortCards}<div class="t-micro danger">팔 수 있는 카드는 {available(level)}장이에요</div>{/if}
+    </div>
+
+    {#if confirmBig}<div class="t-caption warnc">가진 자산의 30%가 넘는 큰 주문이에요. 한 번 더 누르면 주문해요.</div>{/if}
+    <Button kind={side === 'buy' ? 'up' : 'down'} busy={submitting} disabled={invalid} onclick={submit}>
+      {confirmBig ? '네, 주문할게요' : type === 'market' ? (side === 'buy' ? '지금 사기' : '지금 팔기') : side === 'buy' ? '사기 예약' : '팔기 예약'}
+    </Button>
+  </div>
+</Sheet>
+
+<style>
+  .detail {
+    padding-bottom: 96px;
+  }
+  .top {
+    position: sticky;
+    top: 0;
+  }
+  .fav {
+    color: var(--text-sub);
+  }
+  .fav.on {
+    color: var(--g-myth);
+  }
+  .fav.on :global(path) {
+    fill: currentColor;
+  }
+  .head {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+  .glyph {
+    flex: none;
+  }
+  .warn {
+    border-color: var(--warn);
+  }
+  .seg.small button {
+    height: 30px;
+    font-size: 13px;
+    padding: 0 10px;
+  }
+  .mine {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .link {
+    color: var(--accent);
+  }
+  .order {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .two {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  @media (min-width: 720px) {
+    .two {
+      grid-template-columns: 1.2fr 1fr;
+    }
+  }
+  .lvl {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 6px;
+    font-size: 14px;
+    text-align: left;
+    border-radius: 6px;
+  }
+  .lvl .bar {
+    position: absolute;
+    right: 0;
+    top: 2px;
+    bottom: 2px;
+    border-radius: 4px;
+    opacity: 0.12;
+    z-index: 0;
+  }
+  .lvl > :not(.bar) {
+    position: relative;
+  }
+  .ask .bar {
+    background: var(--down);
+  }
+  .bid .bar {
+    background: var(--up);
+  }
+  .me {
+    font-size: 11px;
+    color: var(--accent);
+  }
+  .mid {
+    text-align: center;
+    padding: 4px 0;
+  }
+  .tr {
+    padding: 3px 0;
+  }
+  .spacer {
+    height: 20px;
+  }
+  .actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(56px + var(--safe-b));
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 8px 16px;
+    background: linear-gradient(transparent, var(--bg) 30%);
+    z-index: 20;
+  }
+  @media (min-width: 1024px) {
+    .actions {
+      left: 220px;
+      bottom: 0;
+      max-width: 720px;
+    }
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .stepper {
+    display: grid;
+    grid-template-columns: 48px 1fr 48px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .stepper button {
+    font-size: 20px;
+    background: var(--surface);
+  }
+  .stepper input {
+    height: 48px;
+    text-align: center;
+    border: 0;
+    font-size: 18px;
+    background: var(--bg);
+    color: var(--text);
+    min-width: 0;
+  }
+  .quick .chip {
+    height: 30px;
+  }
+  .calc {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .warnc {
+    color: var(--warn);
+  }
+</style>

@@ -1,0 +1,124 @@
+<script lang="ts">
+  // 상단 바: 남은 시간 칩 + 골드 칩. 스크롤해도 고정.
+  import { app, serverNow } from '$lib/state.svelte';
+  import { hms, won } from '$lib/format';
+  import { goto } from '$app/navigation';
+  import Counter from './Counter.svelte';
+  import Icon from './Icon.svelte';
+
+  let { scrolled = false }: { scrolled?: boolean } = $props();
+  const ev = $derived(app.event);
+  const now = $derived((app.now, serverNow()));
+  const clock = $derived.by(() => {
+    if (!ev) return { text: '--:--:--', tone: '' };
+    if (ev.phase === 'lobby' || ev.phase === 'presim') return { text: `개장까지 ${hms(ev.t0 - now)}`, tone: '' };
+    if (ev.phase === 'closed') return { text: '종료', tone: '' };
+    const left = ev.endsAt - now;
+    if (ev.phase === 'closing') return { text: hms(left), tone: 'red' };
+    return { text: hms(left), tone: left < 3_600_000 ? 'orange' : '' };
+  });
+  let prevGold = 0;
+  let tint = $state('');
+  let tintTimer: ReturnType<typeof setTimeout>;
+  $effect(() => {
+    const g = app.bal?.gold ?? 0;
+    if (prevGold && g !== prevGold) {
+      tint = g > prevGold ? 'up' : 'down';
+      clearTimeout(tintTimer);
+      tintTimer = setTimeout(() => (tint = ''), 400);
+    }
+    prevGold = g;
+  });
+</script>
+
+<header class="top" class:scrolled>
+  <div class="clock num {clock.tone}" class:off={!app.connected}>
+    <Icon name="clock" size={14} />
+    <span>{clock.text}</span>
+    {#if !app.connected}<span class="offline" title="연결이 끊겼어요"><Icon name="offline" size={14} /></span>{/if}
+  </div>
+  <button class="gold num {tint}" onclick={() => goto('/')} aria-label="보유 골드, 홈으로">
+    <Counter value={app.bal?.gold ?? 0} /> G
+    {#if app.goldDelta}
+      {#key app.goldDelta.id}<span class="delta">+{won(app.goldDelta.amount)} G</span>{/key}
+    {/if}
+  </button>
+</header>
+
+<style>
+  .top {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    height: calc(44px + var(--safe-t));
+    padding: var(--safe-t) var(--pad) 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg);
+    border-bottom: 1px solid transparent;
+    transition: border-color var(--quick);
+  }
+  .top.scrolled {
+    border-color: var(--line);
+  }
+  .clock {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--surface);
+  }
+  .clock.orange {
+    color: var(--warn);
+  }
+  .clock.red {
+    color: var(--danger);
+    animation: blink 1.6s infinite ease-in-out;
+  }
+  .clock.off {
+    color: var(--text-sub);
+    filter: grayscale(1);
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.55;
+    }
+  }
+  .gold {
+    position: relative;
+    font-weight: 700;
+    font-size: 15px;
+    transition: color 0.4s;
+  }
+  .gold.up {
+    color: var(--up);
+  }
+  .gold.down {
+    color: var(--down);
+  }
+  .delta {
+    position: absolute;
+    right: 0;
+    top: 0;
+    font-size: 13px;
+    color: var(--success);
+    animation: floatUp 0.7s ease-out forwards;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  @keyframes floatUp {
+    from {
+      transform: translateY(0);
+      opacity: 1;
+    }
+    to {
+      transform: translateY(-22px);
+      opacity: 0;
+    }
+  }
+</style>
