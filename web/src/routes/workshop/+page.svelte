@@ -449,7 +449,11 @@
       onpointercancel={holdUp}
       oncontextmenu={(e) => e.preventDefault()}
       ondblclick={() => doAssemble(1000)}
-      aria-label="꾹 눌러 +0 카드 조립 (화면 낭독기는 두 번 누르기)"
+      aria-label={!open
+        ? '개장 후에 조립할 수 있어요'
+        : power.power < 1
+          ? `전력이 모자라요 · ${mss(power.nextMs)} 뒤 1칸 충전`
+          : '꾹 눌러 +0 카드 조립 (화면 낭독기는 두 번 누르기)'}
     >
       <span class="ring" aria-hidden="true"></span>
       <span class="row">
@@ -728,7 +732,8 @@
   }
   .assemble.nopower {
     cursor: not-allowed;
-    color: var(--danger);
+    /* 옅은 분홍 바탕에서도 4.5:1 이상 나오게 본문색 쪽으로 당긴다 */
+    color: color-mix(in srgb, var(--danger) 80%, var(--text));
     background: color-mix(in srgb, var(--danger) 9%, var(--surface));
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 25%, transparent);
   }
@@ -747,11 +752,6 @@
     30%, 70% { transform: translateX(4px); }
     45% { transform: translateX(-6px); }
     60% { transform: translateX(6px); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .assemble.shaking {
-      animation: none;
-    }
   }
   .ring {
     position: absolute;
