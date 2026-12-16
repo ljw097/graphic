@@ -9,7 +9,8 @@
   import { fx } from '$lib/settings.svelte';
   import { haptic } from '$lib/haptics';
   import * as sfx from '$lib/sound';
-  import { sparks, confetti, smoke } from '$lib/fx';
+  import { sparks, confetti, smoke, charge, burst, embers } from '$lib/fx';
+  import { fade } from 'svelte/transition';
   import { on } from '$lib/live';
   import CardGlyph from '$lib/components/CardGlyph.svelte';
   import LevelBadge from '$lib/components/LevelBadge.svelte';
@@ -171,6 +172,12 @@
   const HIGH = 10;
   let announce = $state('');
   let stageEl: HTMLDivElement | undefined = $state();
+  let cardEl: HTMLDivElement | undefined = $state();
+  // 표준 연출(1초 이상)일 때만: 화면을 어둡게 하고 카드에 시선을 모은다
+  let cine = $state(false);
+  let spot = $state({ x: 0, y: 0 });
+  let energy = $state('#8fb4ff');
+  let cineT: ReturnType<typeof setTimeout> | undefined;
 
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   function shake(px: number, ms: number) {
@@ -180,6 +187,8 @@
     setTimeout(() => (shakeAmp = 0), ms);
   }
   function stageCenter() {
+    const c = cardEl?.getBoundingClientRect();
+    if (c) return { x: c.left + c.width / 2, y: c.top + c.height / 2 };
     const r = stageEl?.getBoundingClientRect();
     return r ? { x: r.left + r.width / 2, y: r.top + 70 } : { x: innerWidth / 2, y: 260 };
   }
@@ -200,6 +209,10 @@
     const key = newKey();
     const total = fx.enhanceMs;
     const k = total / 1800;
+    clearTimeout(cineT);
+    cine = total >= 1000;
+    spot = stageCenter();
+    energy = level + 1 < 5 ? '#8fb4ff' : gradeColor(level + 1);
     const req = api('/workshop/enhance', { method: 'POST', body: { level }, key }).then(
       (r) => ({ ok: true as const, r }),
       (e) => ({ ok: false as const, e }),
@@ -228,6 +241,7 @@
         thermo = 0.1 + i * 0.15;
         const c = stageCenter();
         sparks(c.x, c.y, 6 + Math.floor(Math.random() * 5), 170, 100);
+        if (cine) charge(c.x, c.y, 6 + i * 3, energy, 150 + i * 20);
         shake(2, 80);
         haptic(15);
         sfx.fanStep(i);
@@ -236,9 +250,23 @@
       // 긴장 1150~1650ms (응답이 늦으면 최대 3초 더)
       stage = 'tension';
       thermo = 0.85;
-      await wait(500 * k);
+      // 긴장 구간: 에너지가 계속 빨려 들어가고 카드가 잘게 떨린다
+      const pump = () => {
+        if (!cine) return;
+        const c = stageCenter();
+        charge(c.x, c.y, 5, energy, 190);
+        shake(1, 60);
+      };
+      const tEnd = performance.now() + 500 * k;
+      while (performance.now() < tEnd) {
+        pump();
+        await wait(100);
+      }
       const t0 = performance.now();
-      while (!done && performance.now() - t0 < 3000) await wait(100);
+      while (!done && performance.now() - t0 < 3000) {
+        pump();
+        await wait(100);
+      }
     }
     if (!done) {
       stage = 'wait';
@@ -258,6 +286,7 @@
     }
     sfx.fanStop();
     if (err || !res) {
+      cine = false;
       stage = 'idle';
       busy = false;
       app.holdFeed = false;
@@ -279,6 +308,7 @@
       thermo = 0;
       if (fx.flash) flashKey++;
       waveKey++;
+      if (cine) burst(c.x, c.y, level + 1 >= 10 ? 32 : 22, [energy, '#ffffff', energy]);
       haptic([20, 40, 20]);
       sfx.ding(level + 1 >= 10);
       const to = level + 1;
@@ -296,6 +326,7 @@
       thermo = 1;
       if (fx.flash) flashKey++;
       smoke(c.x, c.y, 15);
+      if (cine) embers(c.x, c.y, 18);
       haptic(80);
       sfx.burn();
       if (fx.shake) {
@@ -303,6 +334,8 @@
         shake(6, 200);
       }
     }
+    // 결과가 나오면 어둠이 서서히 걷힌다
+    if (cine) cineT = setTimeout(() => (cine = false), 900);
     await wait(total ? 450 : 0);
     busy = false;
     app.holdFeed = false;
@@ -409,6 +442,7 @@
       removeEventListener('keyup', ku);
       sfx.fanStop();
       app.holdFeed = false;
+      clearTimeout(cineT);
     };
   });
 
@@ -419,7 +453,26 @@
   const showLevel = $derived(selected);
 </script>
 
-<div class="ws page" class:dim>
+{#if cine}
+  <div
+    class="focus"
+    class:s-prep={stage === 'prep'}
+    class:s-tension={stage === 'tension' || stage === 'wait'}
+    class:s-ok={stage === 'success'}
+    class:s-bad={stage === 'burned'}
+    style:--x="{spot.x}px"
+    style:--y="{spot.y}px"
+    style:--c={energy}
+    style:--d={stage === 'prep' ? 0.85 : stage === 'oc' ? 0.92 + ocStep * 0.025 : stage === 'tension' || stage === 'wait' ? 1 : 0.4}
+    aria-hidden="true"
+    in:fade={{ duration: 200 }}
+    out:fade={{ duration: 500 }}
+  >
+    <i class="dark"></i><i class="glow"></i>
+  </div>
+{/if}
+
+<div class="ws page" class:dim class:cine>
   <h1 class="sr-only">강화</h1>
   <div class="left">
     <!-- ① 전력 -->
@@ -488,7 +541,8 @@
     <div class="stage" bind:this={stageEl} class:burned={stage === 'burned'}>
       {#key shakeKey}<div class="shaker" style:--amp="{shakeAmp}px" class:go={shakeAmp > 0}>
         {#key glitchKey}<div class="glitcher" class:go={glitchKey > 0}>
-          <div class="cardwrap" class:prep={dim} style:--dir={slideDir}>
+          <div class="cardwrap" bind:this={cardEl} class:prep={dim} style:--dir={slideDir}>
+            {#if cine && dim}<span class="aura" class:hot={stage === 'tension' || stage === 'wait'} style:--c={energy} style:--s={0.7 + ocStep * 0.1} transition:fade={{ duration: 250 }}></span>{/if}
             {#key selected + (result?.ok === false ? 'x' : '')}
               <div class="slide">
                 <CardGlyph level={result && !result.ok ? result.from : showLevel} width={160} {spin} burned={stage === 'burned'} heat={stage === 'tension' || stage === 'wait' ? 1 : 0} shake={stage === 'tension' || stage === 'wait'} />
@@ -860,6 +914,96 @@
   @keyframes bump {
     50% {
       transform: scale(1.3);
+    }
+  }
+  /* ── 표준 연출: 화면을 거의 까맣게 덮고 가운데 카드만 띄운다 ── */
+  .focus {
+    position: fixed;
+    inset: 0;
+    z-index: 46;
+    pointer-events: none;
+  }
+  .focus i {
+    position: absolute;
+    inset: 0;
+    transition: opacity 0.3s ease-out;
+  }
+  .focus .dark {
+    background: radial-gradient(circle at var(--x) var(--y), rgba(6, 6, 10, 0.9) 0, rgba(4, 4, 8, 0.97) 260px, #000 100%);
+    opacity: var(--d);
+  }
+  /* 카드 뒤 후광 (카드보다 아래, 어둠보다 위) */
+  .focus .glow {
+    background: radial-gradient(circle at var(--x) var(--y), color-mix(in srgb, var(--c) 55%, transparent) 0, color-mix(in srgb, var(--c) 18%, transparent) 120px, transparent 210px);
+    opacity: 0.5;
+  }
+  .focus.s-prep .glow {
+    opacity: 0.2;
+  }
+  .focus.s-tension .glow {
+    opacity: 1;
+    animation: beat 0.5s ease-in-out infinite;
+  }
+  .focus.s-ok .glow {
+    background: radial-gradient(circle at var(--x) var(--y), rgba(255, 255, 255, 0.9) 0, color-mix(in srgb, var(--c) 65%, transparent) 130px, transparent 380px);
+    animation: release 0.9s ease-out forwards;
+  }
+  .focus.s-bad .glow {
+    background: radial-gradient(circle at var(--x) var(--y), rgba(255, 90, 40, 0.6) 0, rgba(140, 10, 0, 0.35) 200px, transparent 360px);
+    animation: release 0.9s ease-out forwards;
+  }
+  @keyframes beat {
+    50% {
+      transform: scale(1.08);
+      opacity: 0.7;
+    }
+  }
+  @keyframes release {
+    from {
+      opacity: 1;
+      transform: scale(0.85);
+    }
+    to {
+      opacity: 0;
+      transform: scale(1.2);
+    }
+  }
+  /* 무대 전체가 아니라 카드만 어둠 위로 올린다 */
+  .ws.cine .stage {
+    z-index: auto;
+  }
+  .ws.cine .shaker {
+    position: relative;
+    z-index: 47;
+  }
+  .cardwrap {
+    isolation: isolate;
+  }
+  .aura {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 230px;
+    height: 230px;
+    margin: -115px;
+    z-index: -1;
+    border-radius: 50%;
+    pointer-events: none;
+    background: conic-gradient(from 0deg, transparent, var(--c) 12%, transparent 28%, transparent 50%, var(--c) 62%, transparent 78%);
+    -webkit-mask: radial-gradient(closest-side, transparent 64%, #000 70%, #000 76%, transparent 84%);
+    mask: radial-gradient(closest-side, transparent 64%, #000 70%, #000 76%, transparent 84%);
+    filter: blur(3px);
+    transform: scale(var(--s));
+    transition: transform 0.3s;
+    animation: auraSpin 1.6s linear infinite;
+  }
+  .aura.hot {
+    animation-duration: 0.5s;
+    filter: blur(1.5px) brightness(1.5);
+  }
+  @keyframes auraSpin {
+    to {
+      rotate: 360deg;
     }
   }
   .stage {
