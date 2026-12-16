@@ -1,9 +1,16 @@
-// 실행 설정. 모두 환경변수로 바꿀 수 있다.
+// 실행 설정. 모두 환경변수나 .env 파일(src/env.ts, .env.example 참고)로 바꿀 수 있다.
 const env = process.env;
-const num = (k: string, d: number) => (env[k] !== undefined && env[k] !== '' ? Number(env[k]) : d);
+const num = (k: string, d: number) => {
+  const v = env[k];
+  if (v === undefined || v.trim() === '') return d;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new Error(`설정 ${k}=${v} 는 숫자가 아니에요`);
+  return n;
+};
 
 const boot = Date.now();
 const t0 = env.T0 ? Date.parse(env.T0) : boot + num('T0_OFFSET_SEC', 120) * 1000;
+if (!Number.isFinite(t0)) throw new Error(`설정 T0=${env.T0} 를 시각으로 읽지 못했어요. 예: 2026-12-20T13:00:00+09:00`);
 
 export const config = {
   port: num('PORT', 8787),
@@ -22,7 +29,7 @@ export const config = {
   presimMinutes: num('PRESIM_MINUTES', 90),
   agentCount: num('AGENT_COUNT', 1024),
   maxPlayers: num('MAX_PLAYERS', 300),
-  adminToken: env.ADMIN_TOKEN ?? '',
+  adminToken: (env.ADMIN_TOKEN ?? '').trim(),
   dataDir: env.DATA_DIR ?? new URL('../data/', import.meta.url).pathname,
   staticDir: env.STATIC_DIR ?? new URL('../../web/build/', import.meta.url).pathname,
   /** 결정적 실행용 AI 시드 */

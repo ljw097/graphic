@@ -1,4 +1,5 @@
 // 카드 거래소 서버 진입점
+import './env.ts'; // .env 파일을 config보다 먼저 읽는다
 import { config } from './config.ts';
 import { Game } from './game.ts';
 import { AgentRuntime } from './agents/runtime.ts';
