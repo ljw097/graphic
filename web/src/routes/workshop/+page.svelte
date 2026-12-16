@@ -148,26 +148,10 @@
   let raysKey = $state(0);
   let gradeUp = $state<string | null>(null);
   let result = $state<null | { ok: boolean; from: number; lost: number }>(null);
-  // 강화 전 확인 창: 확률·비용·잃을 가치를 먼저 보여 준다
+  // 강화 전 확인 창: +10 이상은 매번 확률·비용·잃을 가치를 다시 보여 주고 확인받는다
   let askOpen = $state(false);
   let askLevel = $state(0);
-  let skipThis = $state(false);
-  const SKIP_KEY = 'enhanceNoAsk';
-  const HIGH = 15;
-  function skipped(level: number) {
-    if (level >= HIGH) return false;
-    try {
-      return (JSON.parse(sessionStorage.getItem(SKIP_KEY) ?? '[]') as number[]).includes(level);
-    } catch {
-      return false;
-    }
-  }
-  function rememberSkip(level: number) {
-    try {
-      const arr = JSON.parse(sessionStorage.getItem(SKIP_KEY) ?? '[]') as number[];
-      if (!arr.includes(level)) sessionStorage.setItem(SKIP_KEY, JSON.stringify([...arr, level]));
-    } catch {}
-  }
+  const HIGH = 10;
   let announce = $state('');
   let stageEl: HTMLDivElement | undefined = $state();
 
@@ -186,13 +170,11 @@
   async function enhance(confirmed = false) {
     const level = selected;
     if (busy || level < 0 || level >= 20 || available(level) < 1) return;
-    if (!confirmed && !skipped(level)) {
+    if (!confirmed && level >= HIGH) {
       askLevel = level;
-      skipThis = false;
       askOpen = true;
       return;
     }
-    if (confirmed && skipThis) rememberSkip(level);
     askOpen = false;
     busy = true;
     result = null;
@@ -511,10 +493,12 @@
         <div class="res"><span class="t-caption sub">결과를 확인하는 중이에요</span></div>
       {:else if selected >= 0}
         <div class="info">
-          <div class="cur num">
-            <span class="t-micro sub">현재 강화</span>
-            <b class="lv" style:color={selected < 5 ? null : gradeInk(selected)}>+{selected}</b>
-            {#if selected < 20}<span class="sub t-headline">→ +{selected + 1}</span>{/if}
+          <div class="cur num" aria-label="현재 +{selected} 카드{selected < 20 ? `, 성공하면 +${selected + 1}` : ''}">
+            <span class="lvbox"><span class="t-micro sub">현재 강화</span><b class="lv" style:color={selected < 5 ? null : gradeInk(selected)}>+{selected}</b></span>
+            {#if selected < 20}
+              <span class="arrow sub" aria-hidden="true">→</span>
+              <span class="lvbox"><span class="t-micro sub">성공하면</span><b class="lv next" style:color={selected + 1 < 5 ? null : gradeInk(selected + 1)}>+{selected + 1}</b></span>
+            {/if}
           </div>
           {#if selected < 20}
             <div class="odds num">
@@ -530,23 +514,22 @@
       <div class="sr-only" aria-live="polite">{announce}</div>
     </div>
 
-    <!-- ⑤ 판단 도우미 -->
-    {#if selected >= 0 && selected < 20 && !result}
-      <section class="card surface judge t-body">
-        <div class="between"><span>지금 매도하면</span><span class="num" class:bold={sellNow && sellNow === best}>{sellNow ? `약 ${gold(sellNow)}` : '매수 호가가 없어요'}</span></div>
-        <div class="between"><span>성공 후 매도하면</span><span class="num">{ifSuccess ? `약 ${gold(ifSuccess)}` : '매수 호가가 없어요'}</span></div>
+    <!-- ⑤ 판단 도우미 + 강화 미리보기 (누르기 전에도 확인 창과 같은 내용을 보여 준다) -->
+    {#if selected >= 0 && selected < 20 && !(result && !result.ok) && !dim}
+      <section class="card surface judge t-body" aria-label="강화 미리보기">
+        <div class="between"><span>지금 매도하면 <span class="t-micro sub">(강화 전 가치)</span></span><span class="num" class:bold={sellNow && sellNow === best}>{sellNow ? `약 ${gold(sellNow)}` : '매수 호가가 없어요'}</span></div>
+        <div class="between"><span>성공 후 매도하면 <span class="t-micro sub">(강화 후 가치)</span></span><span class="num">{ifSuccess ? `약 ${gold(ifSuccess)}` : '매수 호가가 없어요'}</span></div>
         <div class="between">
           <span>강화의 기대 가치 <Hint text="성공 확률 × 성공했을 때 받을 금액 − 강화 비용. 지금 매도하면 받는 금액과 비교해 보세요. 어느 쪽이 유리한지는 정해 주지 않아요." /></span>
           <span class="num" class:bold={ev && ev === best}>{ifSuccess ? `약 ${gold(ev)}` : '–'}</span>
         </div>
+        <div class="between"><span>실패하면</span><span class="danger">카드가 타버려요 (약 {gold(app.tickers[selected]?.valuation ?? 0)})</span></div>
+        <div class="divider"></div>
+        <div class="between">
+          <span class="sub">보유 골드 → 강화 후</span>
+          <span class="num"><b class="em" class:danger={lowGold}>{gold(app.bal?.gold ?? 0)}</b> → <b class="em" class:danger={lowGold}>{lowGold ? '부족' : gold((app.bal?.gold ?? 0) - COST(selected))}</b></span>
+        </div>
       </section>
-    {/if}
-
-    {#if selected < 20}
-      <div class="bal between t-body">
-        <span class="sub">보유 골드</span>
-        <span class="num"><b class="em" class:danger={lowGold}>{gold(app.bal?.gold ?? 0)}</b>{#if !lowGold && open}<span class="t-caption sub after">→ 강화 후 {gold((app.bal?.gold ?? 0) - COST(selected))}</span>{/if}</span>
-      </div>
     {/if}
 
     <!-- ⑥ 주 버튼 -->
@@ -616,9 +599,9 @@
 <Modal
   bind:open={askOpen}
   title="+{askLevel} → +{askLevel + 1} 강화할까요?"
-  tone={askLevel >= HIGH ? 'danger' : 'info'}
+  tone={askLevel >= 15 ? 'danger' : 'warn'}
   confirmText="강화할게요 · {won(COST(askLevel))} G"
-  confirmKind={askLevel >= HIGH ? 'danger' : 'accent'}
+  confirmKind={askLevel >= 15 ? 'danger' : 'accent'}
   onconfirm={() => enhance(true)}
 >
   <div class="ask-odds">
@@ -632,11 +615,7 @@
     <div class="between"><span class="sub">강화의 기대 가치</span><span class="num">{ifSuccess ? `약 ${gold(ev)}` : '–'}</span></div>
     <div class="between"><span class="sub">강화 뒤 남는 골드</span><b class="num em" class:danger={(app.bal?.gold ?? 0) - COST(askLevel) < COST(Math.min(askLevel + 1, 19))}>{gold((app.bal?.gold ?? 0) - COST(askLevel))}</b></div>
   </div>
-  {#if askLevel >= HIGH}
-    <p class="t-caption danger">+{HIGH} 이상은 비싼 카드라 매번 확인해요.</p>
-  {:else}
-    <label class="ask-skip t-caption sub"><input type="checkbox" bind:checked={skipThis} /> 이번 접속 동안 +{askLevel} 강화는 다시 묻지 않기</label>
-  {/if}
+  <p class="t-caption danger">+{HIGH} 이상은 비싼 카드라 매번 확인해요.</p>
 </Modal>
 
 <style>
@@ -658,15 +637,6 @@
     flex-direction: column;
     gap: 6px;
     padding: 12px;
-  }
-  .ask-skip {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .ask-skip input {
-    width: 18px;
-    height: 18px;
   }
   .ws {
     display: flex;
@@ -981,11 +951,29 @@
     align-items: baseline;
     gap: 8px;
   }
+  .cur {
+    align-items: flex-end;
+    gap: 14px;
+  }
+  .lvbox {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
   .cur .lv {
-    font-size: 34px;
-    line-height: 40px;
+    font-size: 56px;
+    line-height: 60px;
     font-weight: 800;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.03em;
+  }
+  .cur .lv.next {
+    font-size: 40px;
+    line-height: 60px;
+    opacity: 0.85;
+  }
+  .cur .arrow {
+    font-size: 28px;
+    line-height: 60px;
   }
   .odds {
     display: flex;
@@ -1006,16 +994,10 @@
     line-height: 34px;
     font-weight: 700;
   }
-  .bal {
-    padding: 0 4px;
-  }
-  .bal .after {
-    margin-left: 6px;
-  }
   .res .big {
     font-size: 28px;
     font-weight: 800;
-    animation: pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
   .res.ok .big {
     color: var(--success);

@@ -379,7 +379,7 @@ export function buildApi(app: App) {
         sellNow: bid ? bid - fee(bid) : 0,
       });
     }
-    return { items, total: items.reduce((s, x) => s + x.value, 0), dealerLeft: DEALER_LIMIT - acc.dealerSold, dealerPrice: 50 };
+    return { items, total: items.reduce((s, x) => s + x.value, 0), dealerLeft: DEALER_LIMIT - acc.dealerSold, dealerPrice: 50, dealerLimit: DEALER_LIMIT };
   });
 
   r.get(pre + '/inventory/enhance-logs', (req) => {

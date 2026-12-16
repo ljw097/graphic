@@ -11,8 +11,8 @@
   import Sheet from '$lib/components/Sheet.svelte';
   import Hint from '$lib/components/Hint.svelte';
 
-  let tab = $state<'cards' | 'logs'>('cards');
-  let inv = $state<{ items: any[]; total: number; dealerLeft: number; dealerPrice: number } | null>(null);
+  let tab = $state<'cards' | 'logs' | 'dealer'>('cards');
+  let inv = $state<{ items: any[]; total: number; dealerLeft: number; dealerPrice: number; dealerLimit?: number } | null>(null);
   let logs = $state<any[]>([]);
   let logsNext = $state<number | null>(null);
   let picked = $state<any>(null);
@@ -63,6 +63,15 @@
     }
   }
   const zero = $derived(app.bal?.cards[0] ?? 0);
+  const sorted = $derived(inv ? [...inv.items].sort((a, b) => b.level - a.level) : []);
+  const count = $derived(inv ? inv.items.reduce((s, x) => s + x.qty, 0) : 0);
+  const limit = $derived(inv?.dealerLimit ?? 300);
+  const canDealer = $derived(!!zero && !!inv?.dealerLeft && app.event?.phase === 'open');
+  function openDealer() {
+    dealerQty = Math.min(zero, inv?.dealerLeft ?? 0) || 1;
+    sheet = false;
+    dealerOpen = true;
+  }
 </script>
 
 <div class="page stack">
@@ -70,18 +79,19 @@
   <div class="seg">
     <button class:on={tab === 'cards'} onclick={() => (tab = 'cards')}>내 카드</button>
     <button class:on={tab === 'logs'} onclick={() => (tab = 'logs')}>강화 기록</button>
+    <button class:on={tab === 'dealer'} onclick={() => (tab = 'dealer')}>매입상</button>
   </div>
 
   {#if tab === 'cards'}
     {#if inv}
       <div class="card between">
         <span class="t-caption sub">카드 평가액 <Hint text="카드마다 최근 거래 가격 등으로 정한 평가가 × 수량의 합이에요. 실제로 매도할 때 받는 금액과는 다를 수 있어요." /></span>
-        <span class="t-headline num">{gold(inv.total)}</span>
+        <span class="t-headline num">{gold(inv.total)} <span class="t-caption sub">· {won(count)}장</span></span>
       </div>
       <div class="grid">
-        {#each inv.items as it (it.level)}
+        {#each sorted as it (it.level)}
           <button class="cell card" onclick={() => open(it)}>
-            <CardGlyph level={it.level} width={88} spin="stop" glow={it.level >= 10} />
+            <CardGlyph level={it.level} width={72} spin="stop" glow={it.level >= 10} />
             <span class="row"><LevelBadge level={it.level} size="sm" /> <span class="num t-caption">×{it.qty}</span></span>
             <span class="num t-micro sub">{gold(it.value)}</span>
             {#if it.reserved}<span class="t-micro sub">주문에 묶임 {it.reserved}</span>{/if}
@@ -91,16 +101,22 @@
         {/each}
       </div>
 
-      <div class="card dealer">
-        <div class="between">
-          <span><b>중고 매입상</b> <Hint text="+0 카드를 한 장에 {inv.dealerPrice} G에 언제든 사 줘요. 이벤트 동안 {300}장까지 팔 수 있어요." /></span>
-          <span class="t-caption sub num">남은 한도 {won(inv.dealerLeft)}장</span>
-        </div>
-        <div class="t-caption sub">+0 카드 1장 = {inv.dealerPrice} G</div>
-        <Button ghost small disabled={!zero || !inv.dealerLeft || app.event?.phase !== 'open'} onclick={() => ((dealerQty = Math.min(zero, inv!.dealerLeft) || 1), (dealerOpen = true))}>+0 카드 매입상에 팔기</Button>
-      </div>
     {:else}
       <div class="grid">{#each Array(6) as _}<div class="cell skeleton" style="height:150px"></div>{/each}</div>
+    {/if}
+  {:else if tab === 'dealer'}
+    {#if inv}
+      <div class="card dealer stack">
+        <div class="between">
+          <span><b>중고 매입상</b> <Hint text="+0 카드를 한 장에 {inv.dealerPrice} G에 언제든 사 줘요. 이벤트 동안 {limit}장까지 팔 수 있어요." /></span>
+          <span class="t-caption sub num">{won(limit - inv.dealerLeft)}/{won(limit)}장</span>
+        </div>
+        <span class="prog"><i style="width:{((limit - inv.dealerLeft) / limit) * 100}%"></i></span>
+        <div class="between t-body"><span class="sub">+0 카드 1장</span><b class="num">{gold(inv.dealerPrice)}</b></div>
+        <div class="between t-body"><span class="sub">가진 +0 카드</span><span class="num">{won(zero)}장</span></div>
+        <Button disabled={!canDealer} onclick={openDealer}>매입상에 팔기</Button>
+        {#if app.event?.phase !== 'open'}<div class="t-caption sub">거래 시간에만 팔 수 있어요.</div>{/if}
+      </div>
     {/if}
   {:else}
     <div class="card t-caption sub">
@@ -109,7 +125,7 @@
     </div>
     <div class="logs">
       {#each logs as l (l.rollId)}
-        <div class="log between">
+        <div class="log between" class:burned={l.result !== 'success'}>
           <span class="row"><LevelBadge level={l.from} size="sm" /><span class="sub">→</span><span class={l.result === 'success' ? 'success' : 'danger'}>{l.result === 'success' ? `+${l.from + 1} 성공` : '타버림'}</span></span>
           <span class="t-micro sub num">{clock(l.at)} · {gold(l.cost)}</span>
           {#if closed}<a class="t-micro link" href="/verify?roll={l.rollId}">검증</a>{/if}
@@ -138,6 +154,9 @@
         {#if picked.level < 20}<Button onclick={() => goto(`/workshop?level=${picked.level}`)}>강화하기</Button>{/if}
         <Button kind="down" onclick={() => goto(`/market/${picked.level}?sheet=sell`)} disabled={!picked.available}>매도</Button>
       </div>
+      {#if picked.level === 0}
+        <Button ghost small disabled={!canDealer} onclick={openDealer}>중고 매입상에 팔기 · {gold(inv?.dealerPrice ?? 50)}</Button>
+      {/if}
       <a class="t-caption sub center" href="/market/{picked.level}">시세 보기 ›</a>
     </div>
   {/if}
@@ -159,15 +178,42 @@
 <style>
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    grid-template-columns: repeat(3, 1fr);
     gap: 10px;
+  }
+  @media (min-width: 1024px) {
+    .grid {
+      grid-template-columns: repeat(6, 1fr);
+    }
+  }
+  .burned {
+    color: var(--text-sub);
+    text-decoration: line-through;
+    opacity: 0.6;
+  }
+  .burned .danger {
+    color: inherit;
+  }
+  .prog {
+    display: block;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .prog i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
   }
   .cell {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 6px;
-    padding: 14px 8px;
+    padding: 12px 4px;
+    min-width: 0;
+    overflow: hidden;
   }
   .empty {
     grid-column: 1 / -1;

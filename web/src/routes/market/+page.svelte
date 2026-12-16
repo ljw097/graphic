@@ -10,7 +10,8 @@
 
   type Filter = 'all' | 'mine' | 'fav' | 'common' | 'rare_g' | 'rare' | 'high';
   let filter = $state<Filter>('all');
-  let sort = $state<'level' | 'change' | 'volume'>('level');
+  let sort = $state<'level' | 'change' | 'drop' | 'volume'>('level');
+  let orderLevels = $state<Set<number>>(new Set());
   let indexHist = $state<{ t: number; v: number }[]>([]);
   let showIndex = $state(false);
   let rumors = $state<any[]>([]);
@@ -28,13 +29,14 @@
 
   const list = $derived.by(() => {
     let ts = app.tickers;
-    if (filter === 'mine') ts = ts.filter((t) => holding(t.level) > 0);
+    if (filter === 'mine') ts = ts.filter((t) => holding(t.level) > 0 || orderLevels.has(t.level));
     else if (filter === 'fav') ts = ts.filter((t) => prefs.favorites.includes(t.level));
     else if (filter === 'common') ts = ts.filter((t) => t.level <= 4);
     else if (filter === 'rare_g') ts = ts.filter((t) => t.level >= 5 && t.level <= 9);
     else if (filter === 'rare') ts = ts.filter((t) => t.level >= 10 && t.level <= 14);
     else if (filter === 'high') ts = ts.filter((t) => t.level >= 15);
     if (sort === 'change') ts = [...ts].sort((a, b) => b.changePct - a.changePct);
+    else if (sort === 'drop') ts = [...ts].sort((a, b) => a.changePct - b.changePct);
     else if (sort === 'volume') ts = [...ts].sort((a, b) => b.volume * b.price - a.volume * a.price);
     return ts;
   });
@@ -42,6 +44,7 @@
   onMount(() => {
     const load = () => {
       api('/market/index').then((r) => (indexHist = r.history.map((h: any) => ({ t: h.at ?? h.t, v: h.v ?? h.index })))).catch(() => {});
+      api('/orders?status=open').then((r) => (orderLevels = new Set(r.items.map((o: any) => o.level)))).catch(() => {});
       api('/market/rumors').then((r) => (rumors = r.active)).catch(() => {});
     };
     load();
@@ -89,6 +92,7 @@
     <span class="sorts">
       <button class:on={sort === 'level'} onclick={() => (sort = 'level')}>단계순</button>
       <button class:on={sort === 'change'} onclick={() => (sort = 'change')}>많이 오른 순</button>
+      <button class:on={sort === 'drop'} onclick={() => (sort = 'drop')}>많이 내린 순</button>
       <button class:on={sort === 'volume'} onclick={() => (sort = 'volume')}>거래 많은 순</button>
     </span>
   </div>
@@ -98,7 +102,7 @@
       <MarketRow {t} held={holding(t.level)} {closing} />
     {:else}
       <div class="t-caption sub empty">
-        {#if filter === 'mine'}가진 카드가 없어요{:else if filter === 'fav'}관심 카드가 없어요. 카드 화면에서 별을 눌러 추가해요{:else}불러오는 중…{/if}
+        {#if filter === 'mine'}가진 카드나 미체결 주문이 없어요{:else if filter === 'fav'}관심 카드가 없어요. 카드 화면에서 별을 눌러 추가해요{:else}불러오는 중…{/if}
       </div>
     {/each}
   </div>
@@ -133,13 +137,14 @@
   }
   .sorts {
     display: flex;
-    gap: 4px;
-    margin: -11px -6px;
+    gap: 0;
+    margin: -11px -5px;
+    white-space: nowrap;
   }
   /* 글자만 보이는 정렬 버튼도 누르는 높이는 44px */
   .sorts button {
     min-height: 44px;
-    padding: 0 6px;
+    padding: 0 5px;
   }
   .sorts button.on {
     color: var(--text);
