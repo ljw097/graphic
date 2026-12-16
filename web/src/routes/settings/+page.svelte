@@ -2,7 +2,7 @@
   import { goto } from '$app/navigation';
   import { api, ApiError, clearToken } from '$lib/api';
   import { app, toast } from '$lib/state.svelte';
-  import { prefs, savePrefs, type Prefs } from '$lib/settings.svelte';
+  import { prefs, savePrefs, FULL_FX_FROM, type Prefs } from '$lib/settings.svelte';
   import { won } from '$lib/format';
   import { disconnect } from '$lib/live';
   import * as sfx from '$lib/sound';
@@ -78,6 +78,7 @@
     <div class="opt col">
       <span class="t-body">강화 연출</span>
       {@render seg(prefs.enhanceFx, [['full', '전체 (1.8초)'], ['fast', '짧게 (0.6초)'], ['off', '끄기']], (v) => set('enhanceFx', v))}
+      {#if prefs.enhanceFx === 'fast'}<span class="t-micro sub">+{FULL_FX_FROM} 이상 강화는 짧게여도 전체 연출로 보여 줘요</span>{/if}
     </div>
     {@render toggle('particles', '불꽃·조각 효과')}
     {@render toggle('shake', '화면 흔들림')}

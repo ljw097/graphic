@@ -207,7 +207,7 @@
     gradeUp = null;
     app.holdFeed = true;
     const key = newKey();
-    const total = fx.enhanceMs;
+    const total = fx.enhanceMsFor(level);
     const k = total / 1800;
     clearTimeout(cineT);
     cine = total >= 1000;

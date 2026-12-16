@@ -96,4 +96,14 @@ export const fx = {
     if (prefs.enhanceFx === 'fast' || reduced()) return 600;
     return 1800;
   },
+  /**
+   * 이 단계를 강화할 때의 연출 길이. +10 이상은 '짧게'여도 전체(암전·스포트라이트) 연출로 보여 준다.
+   * '끄기'와 움직임 줄이기는 그대로 따른다.
+   */
+  enhanceMsFor(level: number) {
+    if (level >= FULL_FX_FROM && prefs.enhanceFx === 'fast' && !reduced()) return 1800;
+    return this.enhanceMs;
+  },
 };
+/** 이 단계부터는 '짧게' 설정이어도 전체 강화 연출 */
+export const FULL_FX_FROM = 10;
