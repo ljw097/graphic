@@ -630,13 +630,25 @@ export function buildApi(app: App) {
 
 // ─────────────────────────── 관리자 API ───────────────────────────
 function buildAdmin(app: App, r: Router) {
-  const { game, runtime, cfg, auth } = app;
+  const { game, runtime, cfg, auth, limiter } = app;
   const pre = '/admin/v1';
+  const tokenOk = (tok: string) => {
+    if (!cfg.adminToken) return false;
+    const a = crypto.createHash('sha256').update(tok).digest();
+    const b = crypto.createHash('sha256').update(cfg.adminToken).digest();
+    return crypto.timingSafeEqual(a, b);
+  };
   const audit: { at: number; action: string; target: unknown; ip: string; prev: string; hash: string }[] = [];
   let prevHash = '0'.repeat(64);
   const guard = (req: Req, action?: string, target?: unknown) => {
     const tok = req.headers.authorization?.replace(/^Bearer /, '') ?? '';
-    if (!cfg.adminToken || tok !== cfg.adminToken) throw new GameError('FORBIDDEN', '권한이 없어요', 403);
+    if (!cfg.adminToken) throw new GameError('ADMIN_DISABLED', '서버에 ADMIN_TOKEN이 설정되지 않아 관리자 기능이 꺼져 있어요', 403);
+    if (!tokenOk(tok)) {
+      // 틀린 토큰은 IP당 분당 10회까지만
+      const c = limiter.check('admin-fail:' + req.ip, 10 / 60, 10);
+      if (!c.ok) throw new GameError('RATE_LIMITED', '잠시 후 다시 시도해 주세요', 429, { retryAfter: c.retryAfter });
+      throw new GameError('FORBIDDEN', '관리자 토큰이 맞지 않아요', 403);
+    }
     if (action) {
       const at = Date.now();
       const body = JSON.stringify({ at, action, target, ip: req.ip, prev: prevHash });
@@ -675,6 +687,8 @@ function buildAdmin(app: App, r: Router) {
       fees: game.feesCollected,
       agents: runtime.stats(),
       alerts: game.alerts.filter((a) => a.status === 'open').length,
+      rumors: game.activeRumors(now),
+      broadcasts: game.broadcasts.slice(0, 10),
       integrity: game.checkIntegrity().slice(0, 20),
       spreads: game.ex.levels.map((lm) => {
         const b = lm.book.bestBid();

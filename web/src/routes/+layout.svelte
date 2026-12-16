@@ -17,12 +17,14 @@
   let { children } = $props();
   let scrolled = $state(false);
   const path = $derived(page.url.pathname);
+  // 운영자 화면은 참가자 세션·하단 탭·단계별 자동 이동과 무관하게 따로 돈다
+  const isAdmin = $derived(path === '/admin' || path.startsWith('/admin/'));
   const bare = $derived(path.startsWith('/login') || path.startsWith('/result') || path.startsWith('/lobby'));
   const tabRoots = ['/', '/workshop', '/market', '/vault', '/settings'];
   const isSub = $derived(!tabRoots.includes(path));
 
   function route() {
-    if (!app.ready) return;
+    if (!app.ready || isAdmin) return;
     const ph = app.event?.phase;
     if (!app.authed) {
       if (!path.startsWith('/login')) goto('/login', { replaceState: true });
@@ -43,6 +45,10 @@
 
   onMount(() => {
     applyPrefs();
+    if (isAdmin) {
+      app.ready = true;
+      return;
+    }
     loadCustomSprites();
     const tick = setInterval(() => (app.now = Date.now()), 1000);
     const resync = setInterval(() => {
@@ -87,7 +93,9 @@
   });
 </script>
 
-{#if !app.ready}
+{#if isAdmin}
+  {@render children()}
+{:else if !app.ready}
   <div class="splash"><div class="skeleton" style="width:120px;height:20px"></div></div>
 {:else}
   <div class="shell" class:bare class:offline={!app.connected && app.authed}>
