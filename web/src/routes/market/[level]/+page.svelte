@@ -18,6 +18,7 @@
   import LineChart from '$lib/components/LineChart.svelte';
   import CandleChart from '$lib/components/CandleChart.svelte';
   import Modal from '$lib/components/Modal.svelte';
+  import { macro, gate } from '$lib/macro.svelte';
 
   const level = $derived(Math.max(0, Math.min(20, Number(page.params.level) || 0)));
   const t = $derived(app.tickers[level]);
@@ -165,7 +166,7 @@
   const invalid = $derived(qty < 1 || shortGold || shortCards || (type === 'limit' && (price < 1 || offTick || outBand)) || (type === 'market' && (!quote || quote.fillable < 1)));
 
   async function submit(confirmed = false) {
-    if (invalid || submitting) return;
+    if (invalid || submitting || macro.locked) return;
     if (big && !confirmed) {
       bigOpen = true;
       return;
@@ -410,7 +411,7 @@
     </div>
 
     {#if big && !invalid}<div class="t-caption warnc">{bigGold ? `쓸 수 있는 골드의 ${Math.round(goldRatio * 100)}%를 쓰는 주문이에요.` : `지금 가격보다 ${Math.round(worse * 100)}% ${side === 'buy' ? '비싸게 매수' : '싸게 매도'}하는 주문이에요.`} 주문 전에 한 번 더 확인할게요.</div>{/if}
-    <Button kind={side === 'buy' ? 'up' : 'down'} busy={submitting} disabled={invalid} onclick={() => submit()}>
+    <Button kind={side === 'buy' ? 'up' : 'down'} busy={submitting} disabled={invalid} onclick={(e) => gate('order', e) && submit()}>
       {ph === 'closing' ? '마감가로 지정가 주문' : `${qty}장 ${type === 'market' ? '시장가' : '지정가'} ${side === 'buy' ? '매수' : '매도'}`}{totalNow > 0 ? ` · ${gold(totalNow)}` : ''}
     </Button>
   </div>
