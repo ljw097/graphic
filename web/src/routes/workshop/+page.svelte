@@ -66,9 +66,25 @@
   let captchaA = $state('');
   let assembleBtn: HTMLButtonElement | undefined = $state();
 
+  // 전력이 없으면 눌리지 않고 흔들리기만 해요
+  let shaking = $state(false);
+  let shakeT: ReturnType<typeof setTimeout> | undefined;
+  function nudge() {
+    shaking = false;
+    clearTimeout(shakeT);
+    requestAnimationFrame(() => {
+      shaking = true;
+      shakeT = setTimeout(() => (shaking = false), 420);
+    });
+    haptic([30, 40, 30]);
+  }
   function holdDown(e?: Event) {
     e?.preventDefault();
-    if (app.event?.phase !== 'open' || power.power < 1 || holding) return;
+    if (app.event?.phase !== 'open' || holding) return;
+    if (power.power < 1) {
+      nudge();
+      return;
+    }
     holding = true;
     holdStart = performance.now();
     const step = (now: number) => {
@@ -98,6 +114,7 @@
   async function doAssemble(holdMs: number) {
     if (powerNow().power < 1) {
       holdUp();
+      nudge();
       return;
     }
     assembling = true;
@@ -421,7 +438,10 @@
       class="assemble"
       bind:this={assembleBtn}
       class:holding
-      disabled={!open || power.power < 1}
+      class:nopower={open && power.power < 1}
+      class:shaking
+      disabled={!open}
+      aria-disabled={open && power.power < 1}
       style:--p={holdProgress}
       onpointerdown={holdDown}
       onpointerup={holdUp}
@@ -705,6 +725,33 @@
   }
   .assemble:disabled {
     color: var(--text-sub);
+  }
+  .assemble.nopower {
+    cursor: not-allowed;
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 9%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 25%, transparent);
+  }
+  .assemble.nopower .parts i {
+    background: currentColor;
+    opacity: 0.35;
+  }
+  .assemble.nopower .ring {
+    display: none;
+  }
+  .assemble.shaking {
+    animation: shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  }
+  @keyframes shake {
+    15%, 85% { transform: translateX(-2px); }
+    30%, 70% { transform: translateX(4px); }
+    45% { transform: translateX(-6px); }
+    60% { transform: translateX(6px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .assemble.shaking {
+      animation: none;
+    }
   }
   .ring {
     position: absolute;
