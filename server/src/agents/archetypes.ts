@@ -42,7 +42,7 @@ export interface ArchDef {
 }
 
 export const ARCHETYPES: ArchDef[] = [
-  { id: 'mm_safe', name: '보수적 시장조성자', family: 'liquidity', count: 24, capital: 200_000, periodSec: 2, levels: [0, 12], lifeSec: 30, biased: false },
+  { id: 'mm_safe', name: '보수적 시장조성자', family: 'liquidity', count: 30, capital: 200_000, periodSec: 2, levels: [0, 12], lifeSec: 30, biased: false },
   { id: 'mm_fast', name: '공격적 시장조성자', family: 'liquidity', count: 16, capital: 100_000, periodSec: 1, levels: [0, 9], lifeSec: 10, biased: false },
   { id: 'dip', name: '저가 줍기', family: 'liquidity', count: 24, capital: 80_000, periodSec: 30, levels: [0, 20], lifeSec: 1800, biased: false },
   { id: 'arb', name: '강화 차익거래자', family: 'value', count: 40, capital: 50_000, periodSec: 10, levels: [0, 14], lifeSec: 60, biased: false },
@@ -62,7 +62,7 @@ export const ARCHETYPES: ArchDef[] = [
   { id: 'gambler', name: '강화 도박사', family: 'noise', count: 60, capital: 20_000, periodSec: 30, levels: [0, 20], lifeSec: 120, biased: true },
   { id: 'rumor', name: '소문 반응', family: 'noise', count: 40, capital: 20_000, periodSec: 60, levels: [0, 20], lifeSec: 120, biased: true },
   { id: 'scalper', name: '스칼퍼', family: 'noise', count: 30, capital: 30_000, periodSec: 1, levels: [0, 7], lifeSec: 5, biased: true },
-  { id: 'whale', name: '고래', family: 'inst', count: 6, capital: 1_000_000, periodSec: 5, levels: [5, 14], lifeSec: 60, biased: false },
+  { id: 'whale', name: '고래', family: 'inst', count: 6, capital: 1_000_000, periodSec: 5, levels: [5, 16], lifeSec: 60, biased: false },
   { id: 'longhold', name: '장기 보유', family: 'inst', count: 30, capital: 50_000, periodSec: 300, levels: [10, 14], lifeSec: 1800, biased: false },
   { id: 'collector', name: '수집가', family: 'inst', count: 30, capital: 40_000, periodSec: 120, levels: [0, 20], lifeSec: 600, biased: false },
   { id: 'adaptive', name: '적응형 학습자', family: 'inst', count: 10, capital: 30_000, periodSec: 10, levels: [0, 20], lifeSec: 120, biased: false },

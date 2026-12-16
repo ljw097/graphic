@@ -23,7 +23,19 @@ export interface AgentParams {
   prefs: number[];
   spread: number;
   margin: number;
+  /** 이 개체만 다루는 단계 범위 (상위 단계 시장조성자) */
+  band?: [number, number];
 }
+
+/**
+ * 상위 단계 시장조성자: 보수적 시장조성자 30명 중 6명(5명마다 1명)은 +9~+17을 맡아 매물과 사자 호가를 함께 낸다.
+ * 나머지 24명은 예전처럼 +0~+12를 맡는다.
+ * 상위 카드는 강화로만 생기고 AI 자본으로는 사기 어려워서, 이들이 없으면 +10 이상에 파는 사람이 거의 없다.
+ */
+export const HIGH_MM = { every: 5, band: [9, 17] as [number, number], capital: [1_500_000, 3_000_000] as [number, number], lifeSec: 120 };
+const isHighMm = (arch: ArchId, serial: number) => arch === 'mm_safe' && serial % HIGH_MM.every === 1;
+/** 상위 시장조성자가 처음 들고 시작하는 카드 수 범위 */
+const HIGH_STOCK: Record<number, [number, number]> = { 9: [3, 5], 10: [3, 5], 11: [3, 5], 12: [2, 4], 13: [2, 3], 14: [1, 2], 15: [1, 1], 16: [0, 1] };
 
 export interface Agent {
   id: number;
@@ -89,7 +101,8 @@ export class AgentRuntime {
     const r = this.rng;
     const acc = this.game.createAccount('agent', `ai-${def.id}-${serial}-${this.agents.length}`, 'agent');
     acc.agentLabel = `${def.name} #${serial}`;
-    const capital = Math.round(capitalOverride ?? clamp(r.logNormal(def.capital, 0.6), def.capital * 0.2, def.capital * 5));
+    const high = isHighMm(def.id, serial);
+    const capital = Math.round(capitalOverride ?? (high ? r.range(HIGH_MM.capital[0], HIGH_MM.capital[1]) : clamp(r.logNormal(def.capital, 0.6), def.capital * 0.2, def.capital * 5)));
     const [lo, hi] = def.levels;
     const prefs: number[] = [];
     const nPref = def.id === 'collector' ? 1 : Math.min(hi - lo + 1, r.int(2, 5));
@@ -109,10 +122,14 @@ export class AgentRuntime {
       spread: r.range(0, 1),
       margin: r.range(0.03, 0.08),
     };
+    if (high) p.band = [...HIGH_MM.band];
     // 자본의 30%는 카드(주로 +0~+9), 나머지는 골드
     const cards = new Array(LEVELS).fill(0);
     let cardBudget = capital * 0.3;
-    if (def.id === 'mm_safe' || def.id === 'mm_fast') {
+    if (high) {
+      for (const [l, [a, b]] of Object.entries(HIGH_STOCK)) cards[Number(l)] = r.int(a, b);
+      cardBudget = 0;
+    } else if (def.id === 'mm_safe' || def.id === 'mm_fast') {
       const levels = Array.from({ length: def.levels[1] + 1 }, (_, i) => i);
       const per = cardBudget / levels.length;
       for (const l of levels) {
@@ -249,7 +266,7 @@ export class AgentRuntime {
     const def = ARCH_BY_ID[ag.arch];
     // 8. 정리: 수명이 지난 미체결 주문 취소
     for (const o of [...g.ex.openOrdersOf(ag.id)]) {
-      if (now - o.createdAt > def.lifeSec * 1000) g.ex.cancel(o, 'AGENT_STALE');
+      if (now - o.createdAt > (ag.p.band ? HIGH_MM.lifeSec : def.lifeSec) * 1000) g.ex.cancel(o, 'AGENT_STALE');
     }
     // 4. 위험 관리: 시작 자본 대비 −30% → 30분 쉬고 위험 선호 절반, 10% 미만 → 은퇴
     const total = g.totalOf(ag.acc);
@@ -296,7 +313,8 @@ export class AgentRuntime {
     const lm = this.game.ex.levels[it.level];
     const px = it.price ?? (lm.book.bestAsk() || lm.price());
     const held = (ag.acc.cards[it.level] + ag.acc.cardsRes[it.level]) * lm.valuation;
-    if (held + px * it.qty > total * 0.4 && ag.arch !== 'collector' && ag.arch !== 'longhold') return false;
+    // 한 단계에 자산의 40%까지만 (상위 시장조성자는 카드 한 장이 비싸서 60%)
+    if (held + px * it.qty > total * (ag.p.band ? 0.6 : 0.4) && ag.arch !== 'collector' && ag.arch !== 'longhold') return false;
     const supply = this.game.ex.supply[it.level];
     if (supply > 40 && ag.acc.cards[it.level] + it.qty > supply * 0.05 && ag.arch !== 'mm_safe') return false;
     return ag.acc.gold >= px * it.qty * 1.003 + it.qty;
@@ -401,6 +419,13 @@ export class AgentRuntime {
     return { lm, bid, ask, mid, price, s: lm.stats, tick: tickSize(price) };
   }
 
+  /** 강화 등가: 바로 아래 단계를 사서 강화했을 때 한 장을 얻는 데 드는 기대 비용 */
+  private parity(level: number) {
+    const below = this.mv(level - 1);
+    const base = below.mid || below.price;
+    return (base + ENHANCE_COST[level - 1]) / ENHANCE_P[level - 1];
+  }
+
   /** 기준 가격에 개체별 편차를 더하고, 30%는 최우선 호가에 붙인다 */
   private px(level: number, side: Side, base: number, width = 0.01) {
     const v = this.mv(level);
@@ -440,6 +465,11 @@ export class AgentRuntime {
     });
   }
 
+  private hasSell(ag: Agent, level: number) {
+    for (const o of this.game.ex.openOrdersOf(ag.id)) if (o.level === level && o.side === 'sell') return true;
+    return false;
+  }
+
   private sellPressure(ag: Agent, level: number) {
     // 처분 효과: 이익 난 카드는 팔 확률 ×1.5, 손실 난 카드는 ×0.7
     const v = this.mv(level);
@@ -476,7 +506,8 @@ export class AgentRuntime {
       case 'mm_safe':
       case 'mm_fast': {
         const fast = arch === 'mm_fast';
-        const l = this.pickLevel(ag, def, (x) => x <= def.levels[1]);
+        const band = ag.p.band;
+        const l = band ? r.int(band[0], band[1]) : this.pickLevel(ag, def, (x) => x <= def.levels[1]);
         const v = this.mv(l);
         if (fast && v.s.move1m > v.s.avgMove1m * 3 && v.s.avgMove1m > 0) {
           ag.restUntil = now + 30_000;
@@ -486,12 +517,17 @@ export class AgentRuntime {
         let fair = v.mid && v.lm.last ? (v.mid + v.lm.last) / 2 : v.mid || v.lm.last || v.lm.valuation || THEO[l];
         // 자기 호가를 따라 계속 밀려 올라가지 않도록 30분 거래량가중평균가에 묶어 둔다
         if (v.s.vwap30) fair = fair * 0.6 + v.s.vwap30 * 0.4;
-        // 오랫동안 거래가 없으면 평가가 쪽으로 천천히 끌림
-        if (!v.lm.lastAt || now - v.lm.lastAt > 10 * 60_000) fair = fair * 0.8 + THEO[l] * 0.2;
+        // 오랫동안 거래가 없으면 평가가 쪽으로 천천히 끌림.
+        // 상위 단계는 이론가가 지나치게 커서, 바로 아래 단계 가격에서 강화했을 때의 값(강화 등가)에 붙인다
+        if (band && l > 0) {
+          const parity = this.parity(l);
+          if (!v.lm.lastAt) fair = parity;
+          else if (now - v.lm.lastAt > 10 * 60_000) fair = fair * 0.5 + parity * 0.5;
+        } else if (!v.lm.lastAt || now - v.lm.lastAt > 10 * 60_000) fair = fair * 0.8 + THEO[l] * 0.2;
         const tick = tickSize(fair);
         const ticks = fast ? 1 : 2 + Math.floor(ag.p.spread * 3) + this.spreadKnob;
         const half = Math.max(ticks * tick, fair * (l >= 10 ? 0.004 + ag.p.spread * 0.004 : 0));
-        const target = (ag.startCapital * 0.3) / (def.levels[1] + 1);
+        const target = band ? (ag.startCapital * 0.45) / (band[1] - band[0] + 1) : (ag.startCapital * 0.3) / (def.levels[1] + 1);
         const held = (acc.cards[l] + acc.cardsRes[l]) * fair;
         const skew = clamp((held - target) / Math.max(1, target), -1, 1);
         const center = fair - skew * half * 0.8;
@@ -797,8 +833,8 @@ export class AgentRuntime {
         const st = ag.st;
         if (!st.plan || now > st.plan.until || st.plan.left <= 0) {
           if (st.plan && now < st.plan.until + 10 * 60_000) return out;
-          const l = r.int(5, 14);
-          const side: Side = acc.cards[l] > 3 && r.chance(0.5) ? 'sell' : 'buy';
+          const l = r.int(5, 16);
+          const side: Side = acc.cards[l] > (l >= 13 ? 0 : 3) && r.chance(0.5) ? 'sell' : 'buy';
           const v = this.mv(l);
           const value = ag.startCapital * r.range(0.05, 0.2);
           const left = side === 'sell' ? Math.min(acc.cards[l], Math.max(1, Math.round(value / v.price))) : Math.max(1, Math.round(value / v.price));
@@ -823,6 +859,8 @@ export class AgentRuntime {
         const v = this.mv(l);
         if (v.price < (ag.st.cap ?? THEO[l] * 1.3)) order(l, 'buy', 'limit', 1, v.bid ? stepTick(v.bid, 1) : v.price * 0.99, 'end');
         if (now > g.endsAt - g.cfg.hourMs * 0.3 && r.chance(0.05) && acc.cards[l] > 0) order(l, 'sell', 'limit', 1, v.price * 1.02, 'end');
+        // 평소에도 가끔 한 장을 웃돈 붙여 내놓는다 (상위 단계 매물)
+        else if (acc.cards[l] > 1 && r.chance(0.15) && !this.hasSell(ag, l)) order(l, 'sell', 'limit', 1, Math.max(v.price, this.parity(l)) * r.range(1.03, 1.1), '1h');
         return out;
       }
       case 'collector': {
@@ -836,6 +874,10 @@ export class AgentRuntime {
         if (have < st.goal || boost) {
           const v = this.mv(st.level);
           order(st.level, 'buy', 'limit', Math.max(1, Math.min(st.goal - have, this.qty(ag, st.level, 0.5))), v.ask || v.price * 1.01, '1h');
+        } else if (st.level >= 8 && acc.cards[st.level] > 0 && r.chance(0.3) && !this.hasSell(ag, st.level)) {
+          // 다 모았으면 한 장씩 비싸게 내놓아 본다
+          const v = this.mv(st.level);
+          order(st.level, 'sell', 'limit', 1, v.price * r.range(1.05, 1.15), '1h');
         }
         return out;
       }
