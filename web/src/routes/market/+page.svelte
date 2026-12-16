@@ -76,7 +76,7 @@
   {/if}
 
   {#if closing}
-    <div class="card closing t-caption">마감 경매 중이에요. 지금 내는 주문은 마감 시각에 한 번에 체결돼요. 화면 가격은 <b>예상 마감가</b>예요.</div>
+    <div class="card closing t-caption">마감 경매 중이에요. 지금 내는 주문은 마감 시각에 한 번에 체결돼요. 화면 가격은 <b>예상 마감가</b>예요. 마감 1분 전부터는 주문을 취소할 수 없고, 실제 마감은 6시간 시점에서 0~30초 사이 무작위로 정해져요.</div>
   {/if}
 
   <div class="hscroll filters">

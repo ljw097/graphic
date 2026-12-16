@@ -14,7 +14,8 @@
     if (ev.phase === 'lobby' || ev.phase === 'presim') return { text: `개장까지 ${hms(ev.t0 - now)}`, tone: '' };
     if (ev.phase === 'closed') return { text: '종료', tone: '' };
     const left = ev.endsAt - now;
-    if (ev.phase === 'closing') return { text: hms(left), tone: 'red' };
+    // 랜덤 엔드: 명목 마감이 지나도 0~30초 안에 실제로 마감된다
+    if (ev.phase === 'closing') return { text: left > 0 ? hms(left) : '곧 마감돼요', tone: 'red' };
     return { text: hms(left), tone: left < 3_600_000 ? 'orange' : '' };
   });
   let prevGold = 0;

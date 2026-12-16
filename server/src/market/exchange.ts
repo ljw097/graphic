@@ -4,6 +4,11 @@ import { Book, auctionPrice, type Order, type Side } from './book.ts';
 import {
   LEVELS,
   THEO,
+  ENHANCE_COST,
+  DEALER_PRICE,
+  QUALIFY_PAIRS,
+  QUALIFY_QTY,
+  fee,
   PRICE_BAND,
   VI_MOVE,
   VI_WINDOW_MS,
@@ -121,6 +126,20 @@ export interface ExchangeHost {
 
 export type Mode = 'continuous' | 'closing' | 'closed';
 
+/** 취소 금지 구간에도 허용하는 취소 사유 */
+const SYSTEM_CANCEL = new Set(['CLOSED', 'ADMIN']);
+
+/** 체결 묶음이 가격으로 인정되는가: 서로 다른 계정 짝 3쌍 이상 + 합계 5장 이상 */
+export function qualifies(trades: Trade[]) {
+  let qty = 0;
+  const pairs = new Set<string>();
+  for (const t of trades) {
+    qty += t.qty;
+    pairs.add(t.buyAcc < t.sellAcc ? `${t.buyAcc}-${t.sellAcc}` : `${t.sellAcc}-${t.buyAcc}`);
+  }
+  return pairs.size >= QUALIFY_PAIRS && qty >= QUALIFY_QTY;
+}
+
 export class Exchange {
   levels: LevelMarket[] = [];
   orders = new Map<number, Order>();
@@ -140,6 +159,8 @@ export class Exchange {
   indexHistory: { t: number; v: number }[] = [];
   supply: number[] = new Array(LEVELS).fill(0);
   finalPrices: number[] | null = null;
+  /** 마감 직전: 사용자·AI의 취소와 유효기간 만료를 막는다 (운영자·종료 처리는 예외) */
+  cancelFrozen = false;
 
   constructor(public host: ExchangeHost) {
     for (let i = 0; i < LEVELS; i++) this.levels.push(new LevelMarket(i));
@@ -298,14 +319,17 @@ export class Exchange {
     this.orders.delete(o.id);
   }
 
-  cancel(o: Order, reason = 'USER') {
+  /** 취소. 취소 금지 구간이면 운영자·종료 처리가 아닌 취소는 하지 않고 false를 돌려준다 */
+  cancel(o: Order, reason = 'USER'): boolean {
+    if (this.cancelFrozen && !SYSTEM_CANCEL.has(reason)) return false;
     if (o.status === 'pending') {
       const i = this.preopen.indexOf(o);
       if (i >= 0) this.preopen.splice(i, 1);
     } else if (o.status === 'open' && o.type === 'limit') {
       this.levels[o.level].book.remove(o);
-    } else if (o.status !== 'open') return;
+    } else if (o.status !== 'open') return false;
     this.finish(o, 'cancelled', reason);
+    return true;
   }
 
   /** 단일가 매매: 한 가격에 몰아서 체결 */
@@ -367,17 +391,23 @@ export class Exchange {
     for (const lm of this.levels) lm.changed = true;
   }
 
-  /** 마감: 종목별 단일가 체결 뒤 모든 미체결 주문 취소. 최종 평가가 반환 */
+  /**
+   * 마감: 종목별 단일가 체결 뒤 모든 미체결 주문 취소. 최종 평가가 반환.
+   * 마감 단일가는 그 체결이 인정 조건(서로 다른 3쌍 + 5장)을 채울 때만 쓰고,
+   * 아니면 인정되는 30분 VWAP, 그것도 없으면 평가가 규칙을 따른다. 낮은 단계부터 차례로 정한다.
+   */
   close(): number[] {
     const prices: number[] = [];
+    const now = clock.now();
     for (let l = 0; l < LEVELS; l++) {
       const lm = this.levels[l];
+      const before = lm.trades.length;
       const p = this.uncross(l);
-      if (p) prices.push(p);
-      else {
-        const v30 = this.vwap(lm, 30 * 60_000);
-        prices.push(v30 || this.valuationOf(lm, clock.now()));
-      }
+      let price = p && qualifies(lm.trades.slice(before)) ? p : 0;
+      if (!price) price = Math.round(this.qualifiedVwap(lm, 30 * 60_000, now));
+      if (!price) price = this.valuationOf(lm, now);
+      prices.push(price);
+      lm.valuation = price; // 다음 단계의 대체 평가가 이 값을 쓴다
     }
     this.mode = 'closed';
     for (const o of [...this.orders.values()]) if (o.status === 'open' || o.status === 'pending') this.cancel(o, 'CLOSED');
@@ -400,6 +430,8 @@ export class Exchange {
         lm.changed = true;
       }
     }
+    // 취소 금지 구간에는 유효기간 만료도 미룬다 (만료를 이용한 마지막 순간 취소를 막기 위해)
+    if (this.cancelFrozen) return;
     for (const set of this.byAccount.values()) {
       for (const o of set) {
         if (o.expiresAt && o.expiresAt <= now && (o.status === 'open' || o.status === 'pending')) {
@@ -426,22 +458,55 @@ export class Exchange {
     return q ? v / q : 0;
   }
 
-  /** 평가가: 5분 VWAP(서로 다른 계정 3쌍 이상) → 중간 호가(차이 10% 이하) → 30분 내 마지막 체결가 → 이론가 80% */
+  /** 인정 조건(서로 다른 계정 3쌍 이상 + 합계 5장 이상)을 채우는 구간의 VWAP. 못 채우면 0 */
+  qualifiedVwap(lm: LevelMarket, windowMs: number, now = clock.now()) {
+    const from = now - windowMs;
+    let i = lm.trades.length;
+    while (i > 0 && lm.trades[i - 1].at >= from) i--;
+    const win = lm.trades.slice(i);
+    if (!qualifies(win)) return 0;
+    let v = 0;
+    let q = 0;
+    for (const t of win) {
+      v += t.price * t.qty;
+      q += t.qty;
+    }
+    return v / q;
+  }
+
+  /**
+   * 평가가 (첫 번째로 성립하는 값):
+   * 1. 인정되는 5분 VWAP (서로 다른 계정 3쌍 + 5장)
+   * 2. 중간 호가 (최고 사자와 최저 파자 차이 10% 이하)
+   * 3. 지금 팔면 받는 값 = 최고 사자 가격 − 수수료
+   * 4. 사는 사람도 없으면 실제로 들어간 비용 = 아래 단계 평가가 + 강화비 (+0은 중고 매입가)
+   *    팔 수 없는 고강 카드가 이론가로 부풀려져 운 한 번에 순위가 뒤집히지 않게 한다.
+   */
   valuationOf(lm: LevelMarket, now: number): number {
     if (this.finalPrices) return this.finalPrices[lm.level];
-    const s = lm.stats;
-    if (s.pairs5 >= 3 && s.vwap5) return Math.round(s.vwap5);
+    const q5 = this.qualifiedVwap(lm, 5 * 60_000, now);
+    if (q5) return Math.round(q5);
     const b = lm.book.bestBid();
     const a = lm.book.bestAsk();
     if (b && a && (a - b) / b <= 0.1) return Math.round((a + b) / 2);
-    if (lm.last && now - lm.lastAt <= 30 * 60_000) return lm.last;
-    return Math.round(THEO[lm.level] * 0.8);
+    if (b) return Math.max(1, b - fee(b));
+    return this.costFloor(lm.level);
   }
 
-  /** 정각: 기준가 = 직전 30분 VWAP, 가격 제한폭 갱신 */
+  /** 사는 사람이 없을 때의 평가: 아래 단계 평가가 + 강화비 (이론가의 80%를 넘지 않음) */
+  costFloor(level: number): number {
+    if (level === 0) return DEALER_PRICE;
+    const below = this.levels[level - 1].valuation || this.costFloor(level - 1);
+    return Math.round(Math.min(below + ENHANCE_COST[level - 1], THEO[level] * 0.8));
+  }
+
+  /**
+   * 정각: 기준가 = 직전 30분의 인정되는 VWAP(서로 다른 3쌍 + 5장), 가격 제한폭 갱신.
+   * 인정되지 않으면 직전 기준가를 이어 쓴다. 두 계정이 상한가로 1장씩 주고받아 제한폭을 끌어올리는 것을 막는다.
+   */
   resetReference(now: number) {
     for (const lm of this.levels) {
-      const v = this.vwap(lm, 30 * 60_000, now);
+      const v = this.qualifiedVwap(lm, 30 * 60_000, now);
       if (v) lm.ref = roundToTick(v);
       else if (!lm.ref) lm.ref = lm.last || THEO[lm.level];
       lm.setBand();

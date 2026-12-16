@@ -703,7 +703,7 @@ function buildAdmin(app: App, r: Router) {
     const a = acc(req.params.id);
     guard(req, 'suspend', a.id);
     a.status = 'suspended';
-    game.cancelAll(a);
+    game.cancelAll(a, undefined, 'ADMIN');
     auth.revokeAccount(a.id);
     game.emit('kick', a.id);
     return { ok: true };
@@ -832,7 +832,7 @@ function buildAdmin(app: App, r: Router) {
     guard(req, 'agent-stop', req.body);
     const b = req.body ?? {};
     const cancelWhere = (f: (id: number) => boolean, level?: number) => {
-      for (const ag of runtime.agents) if (f(ag.id)) game.cancelAll(ag.acc, level);
+      for (const ag of runtime.agents) if (f(ag.id)) game.cancelAll(ag.acc, level, 'ADMIN');
     };
     if (b.archetype) {
       runtime.stoppedArch.add(b.archetype as ArchId);

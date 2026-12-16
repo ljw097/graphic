@@ -33,6 +33,12 @@ export interface EventInfo {
   t0: number;
   endsAt: number;
   closingAt: number;
+  /** 이 시각부터 주문을 취소할 수 없음 (마감 1분 전) */
+  cancelFreezeAt?: number;
+  /** 실제 마감은 endsAt 뒤 0~이 값(ms) 사이 무작위 */
+  randomEndMaxMs?: number;
+  /** 실제 마감 시각 (종료 뒤에만) */
+  closedAt?: number | null;
   lobbyAt: number;
   seedHash: string | null;
   seed: string | null;
@@ -98,6 +104,12 @@ export function toast(text: string, kind: 'info' | 'error' | 'success' = 'info')
 }
 
 export const serverNow = () => Date.now() + app.offset;
+
+/** 마감 1분 전부터는 주문 취소가 막힌다 */
+export function cancelFrozen() {
+  const ev = app.event;
+  return !!ev && ev.phase === 'closing' && ev.cancelFreezeAt !== undefined && serverNow() >= ev.cancelFreezeAt;
+}
 
 export async function syncTime() {
   const t1 = Date.now();

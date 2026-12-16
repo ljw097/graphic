@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, ApiError } from '$lib/api';
-  import { toast, app } from '$lib/state.svelte';
+  import { toast, app, cancelFrozen } from '$lib/state.svelte';
   import { gold, won, clock } from '$lib/format';
   import { on } from '$lib/live';
   import Icon from '$lib/components/Icon.svelte';
@@ -10,6 +10,7 @@
   let items = $state<any[]>([]);
   let next = $state<number | null>(null);
   let loading = $state(false);
+  const frozen = $derived((app.now, cancelFrozen()));
 
   const STATUS: Record<string, string> = {
     open: '기다리는 중',
@@ -72,8 +73,9 @@
   {#if tab === 'open' && items.length}
     <div class="between t-caption sub">
       <span>{items.length}건 · 묶인 골드 {gold(app.bal?.goldRes)}</span>
-      <Button ghost small kind="danger" onclick={cancelAll}>모두 취소</Button>
+      {#if !frozen}<Button ghost small kind="danger" onclick={cancelAll}>모두 취소</Button>{/if}
     </div>
+    {#if frozen}<div class="t-caption sub">마감 1분 전부터는 주문을 취소할 수 없어요.</div>{/if}
   {/if}
 
   <div class="list">
@@ -95,7 +97,7 @@
             {:else} · {STATUS[o.status] ?? o.status}{o.filled ? ` · 체결 ${o.filled}장 (평균 ${won(o.avgPrice)})` : ''}{o.tif === '1h' ? ' · 1시간' : o.tif === '10m' ? ' · 10분' : ''}{/if}
           </span>
         </span>
-        {#if tab === 'open'}
+        {#if tab === 'open' && !frozen}
           <button
             class="t-caption sub cancel"
             onclick={(e) => {

@@ -41,6 +41,17 @@ export const VI_WINDOW_MS = 120_000;
 export const VI_DURATION_MS = 120_000;
 export const MARKET_PROTECT = 0.05;
 
+/**
+ * 가격으로 인정하는 체결 묶음의 조건. 평가가(5분 VWAP)·기준가(30분 VWAP)·마감가 모두에 쓴다.
+ * 서로 다른 계정 짝이 3쌍 이상이고, 합계 5장 이상일 때만 그 가격을 믿는다.
+ */
+export const QUALIFY_PAIRS = 3;
+export const QUALIFY_QTY = 5;
+/** 마감 직전 취소 금지 구간 */
+export const CANCEL_FREEZE_MS = 60_000;
+/** 실제 마감 시각을 명목 마감 뒤 0~이 값 사이에서 무작위로 정한다 (랜덤 엔드) */
+export const RANDOM_END_MAX_MS = 30_000;
+
 export function tickSize(price: number): number {
   if (price < 1_000) return 1;
   if (price < 10_000) return 5;

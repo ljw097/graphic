@@ -31,6 +31,8 @@ import {
   ORDER_LIMIT_TOTAL,
   MARKET_PROTECT,
   FEE_RATE,
+  CANCEL_FREEZE_MS,
+  RANDOM_END_MAX_MS,
   POWER_MAX,
   POWER_REGEN_MS,
   fee,
@@ -142,6 +144,8 @@ export class Game extends EventEmitter implements ExchangeHost {
   feesCollected = 0;
   sentiment = 0;
   finalized = false;
+  /** 랜덤 엔드: 실제 마감은 명목 마감(endsAt) 뒤 이만큼. 종료 전에는 공개하지 않는다 */
+  randomEndMs = crypto.randomInt(0, RANDOM_END_MAX_MS + 1);
   private enhanceOut: fs.WriteStream | null = null;
   /** 사람 강화 번호 기록 (동기 쓰기). 재시작 때 강화 번호가 되돌아가 이미 본 결과가 다시 나오는 것을 막는다 */
   private nonceFd: number | null = null;
@@ -171,21 +175,38 @@ export class Game extends EventEmitter implements ExchangeHost {
 
   phase(now = clock.now()): Phase {
     if (this.phaseOverride) return this.phaseOverride;
-    if (now >= this.endsAt) return 'closed';
+    if (now >= this.closesAt) return 'closed';
     if (now >= this.endsAt - this.cfg.closingMs) return 'closing';
     if (now >= this.t0) return 'open';
     if (now >= this.t0 - this.cfg.lobbyMs || !clock.simulating) return 'lobby';
     return 'presim';
   }
 
+  /** 실제 마감 시각 (명목 마감 + 랜덤 엔드) */
+  get closesAt() {
+    return this.endsAt + this.randomEndMs;
+  }
+  /** 이 시각부터 취소할 수 없다 */
+  get cancelFreezeAt() {
+    return this.endsAt - CANCEL_FREEZE_MS;
+  }
+  isCancelFrozen(now = clock.now()) {
+    return this.phase(now) === 'closing' && now >= this.cancelFreezeAt;
+  }
+
   eventInfo() {
     const now = clock.now();
+    const closed = this.phase(now) === 'closed';
     return {
       phase: this.phase(now),
       now,
       t0: this.t0,
       endsAt: this.endsAt,
       closingAt: this.endsAt - this.cfg.closingMs,
+      cancelFreezeAt: this.cancelFreezeAt,
+      randomEndMaxMs: RANDOM_END_MAX_MS,
+      /** 실제 마감 시각은 종료 뒤에만 공개 */
+      closedAt: closed ? this.closesAt : null,
       lobbyAt: this.t0 - this.cfg.lobbyMs,
       seedHash: this.phase(now) === 'lobby' ? null : this.seedHash,
       seed: this.phase(now) === 'closed' ? this.seed : null,
@@ -496,20 +517,27 @@ export class Game extends EventEmitter implements ExchangeHost {
     return o;
   }
 
+  private assertCancelOpen() {
+    if (this.isCancelFrozen())
+      throw new GameError('CANCEL_FROZEN', '마감 1분 전부터는 주문을 취소할 수 없어요', 423);
+  }
+
   cancelOrder(acc: Account, id: number) {
     const o = this.ex.orders.get(id);
     if (!o || o.accountId !== acc.id) throw new GameError('NOT_FOUND', '주문을 찾을 수 없어요', 404);
     if (this.phase() === 'closed') throw new GameError('PHASE_CLOSED', '이벤트가 끝났어요', 423);
+    this.assertCancelOpen();
     this.ex.cancel(o);
     return o;
   }
 
-  cancelAll(acc: Account, level?: number) {
+  /** reason이 'ADMIN'이면 취소 금지 구간에도 취소한다 (계정 정지·AI 비상 정지) */
+  cancelAll(acc: Account, level?: number, reason: 'USER' | 'ADMIN' = 'USER') {
+    if (reason === 'USER' && acc.kind === 'human') this.assertCancelOpen();
     let n = 0;
     for (const o of [...this.ex.openOrdersOf(acc.id)]) {
       if (level === undefined || o.level === level) {
-        this.ex.cancel(o);
-        n++;
+        if (this.ex.cancel(o, reason)) n++;
       }
     }
     return n;
@@ -802,6 +830,7 @@ export class Game extends EventEmitter implements ExchangeHost {
   tick(now: number) {
     const ph = this.phase(now);
     if (ph !== this.lastPhase) this.transition(this.lastPhase, ph, now);
+    this.ex.cancelFrozen = ph === 'closing' && now >= this.cancelFreezeAt;
     if (now - this.lastSecond >= 1000) {
       this.lastSecond = now;
       this.ex.tick(now);
@@ -854,6 +883,7 @@ export class Game extends EventEmitter implements ExchangeHost {
       this.feed({ kind: 'phase', text: '마감 경매가 시작됐어요. 예약 주문만 받아요', phase: 'closing' });
     }
     if (to === 'closed') {
+      this.ex.cancelFrozen = false;
       if (from === 'lobby' || from === 'presim') this.ex.openMarket();
       this.ex.close();
       this.finalized = true;

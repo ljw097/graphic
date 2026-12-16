@@ -3,7 +3,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { api, ApiError, newKey } from '$lib/api';
-  import { app, available, holding, serverNow, toast } from '$lib/state.svelte';
+  import { app, available, holding, serverNow, toast, cancelFrozen } from '$lib/state.svelte';
   import { gold, won, pct, dir, clock, mss, gradeOf, gradeColor, stepTick, roundTick, tickSize } from '$lib/format';
   import { prefs, savePrefs } from '$lib/settings.svelte';
   import { haptic } from '$lib/haptics';
@@ -184,6 +184,7 @@
 
   const P = $derived(app.rules?.enhance?.[level]);
   const g = $derived(gradeOf(level));
+  const frozen = $derived((app.now, cancelFrozen()));
 </script>
 
 <div class="page stack detail">
@@ -240,12 +241,12 @@
 
   {#if myOrders.length}
     <section class="card">
-      <div class="t-caption sub">기다리는 내 주문</div>
+      <div class="t-caption sub">기다리는 내 주문{frozen ? ' · 마감 1분 전이라 취소할 수 없어요' : ''}</div>
       {#each myOrders as o (o.id)}
         <div class="between t-caption order">
           <span class={o.side === 'buy' ? 'up' : 'down'}>{o.side === 'buy' ? '사기' : '팔기'}</span>
           <span class="num">{won(o.price)} G × {o.qty - o.filled}{o.filled ? ` (체결 ${o.filled})` : ''}</span>
-          <button class="sub" onclick={() => cancel(o.id)}>취소</button>
+          {#if !frozen}<button class="sub" onclick={() => cancel(o.id)}>취소</button>{/if}
         </div>
       {/each}
     </section>
