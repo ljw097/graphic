@@ -17,6 +17,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import LineChart from '$lib/components/LineChart.svelte';
   import CandleChart from '$lib/components/CandleChart.svelte';
+  import Modal from '$lib/components/Modal.svelte';
 
   const level = $derived(Math.max(0, Math.min(20, Number(page.params.level) || 0)));
   const t = $derived(app.tickers[level]);
@@ -104,7 +105,7 @@
   let tif = $state<'end' | '1h' | '10m'>('end');
   let quote = $state<any>(null);
   let submitting = $state(false);
-  let confirmBig = $state(false);
+  let bigOpen = $state(false);
   let qTimer: ReturnType<typeof setTimeout> | null = null;
 
   function openSheet(s: 'buy' | 'sell', p?: number) {
@@ -113,7 +114,7 @@
     price = p ?? roundTick((s === 'buy' ? t?.ask || t?.price : t?.bid || t?.price) || 1);
     qty = 1;
     tif = 'end';
-    confirmBig = false;
+    bigOpen = false;
     sheet = true;
   }
   onMount(() => {
@@ -145,15 +146,17 @@
   const offTick = $derived(price > 0 && price % tickSize(price) !== 0);
   const outBand = $derived(t && price > 0 && (price < t.bandLo || price > t.bandHi));
   const totalNow = $derived(type === 'market' ? (quote?.total ?? 0) : limitCalc.total);
-  const big = $derived(totalNow > (app.bal?.total ?? 0) * 0.3);
+  /** 총자산 대비 이번 주문 금액 비율. 30% 이상이면 큰 주문으로 보고 확인 창을 띄운다 */
+  const bigRatio = $derived(app.bal?.total ? totalNow / app.bal.total : 0);
+  const big = $derived(bigRatio >= 0.3);
   const shortGold = $derived(side === 'buy' && totalNow > (app.bal?.gold ?? 0));
   const shortCards = $derived(side === 'sell' && qty > available(level));
   const invalid = $derived(qty < 1 || shortGold || shortCards || (type === 'limit' && (price < 1 || offTick || outBand)) || (type === 'market' && (!quote || quote.fillable < 1)));
 
-  async function submit() {
+  async function submit(confirmed = false) {
     if (invalid || submitting) return;
-    if (big && !confirmBig) {
-      confirmBig = true;
+    if (big && !confirmed) {
+      bigOpen = true;
       return;
     }
     submitting = true;
@@ -178,7 +181,7 @@
       toast(e instanceof ApiError ? e.message : '주문하지 못했어요', 'error');
     } finally {
       submitting = false;
-      confirmBig = false;
+      bigOpen = false;
     }
   }
   async function cancel(id: number) {
@@ -376,14 +379,48 @@
       {#if shortCards}<div class="t-micro danger">팔 수 있는 카드는 {available(level)}장이에요</div>{/if}
     </div>
 
-    {#if confirmBig}<div class="t-caption warnc">가진 자산의 30%가 넘는 큰 주문이에요. 한 번 더 누르면 주문해요.</div>{/if}
-    <Button kind={side === 'buy' ? 'up' : 'down'} busy={submitting} disabled={invalid} onclick={submit}>
-      {confirmBig ? '네, 주문할게요' : type === 'market' ? (side === 'buy' ? '지금 매수' : '지금 매도') : side === 'buy' ? '매수 예약' : '매도 예약'}
+    {#if big && !invalid}<div class="t-caption warnc">총자산의 {Math.round(bigRatio * 100)}%에 해당하는 큰 주문이에요. 주문 전에 한 번 더 확인할게요.</div>{/if}
+    <Button kind={side === 'buy' ? 'up' : 'down'} busy={submitting} disabled={invalid} onclick={() => submit()}>
+      {type === 'market' ? (side === 'buy' ? '지금 매수' : '지금 매도') : side === 'buy' ? '매수 예약' : '매도 예약'}
     </Button>
   </div>
 </Sheet>
 
+<Modal
+  bind:open={bigOpen}
+  title="큰 주문이에요"
+  tone={bigRatio >= 0.6 ? 'danger' : 'warn'}
+  confirmText={side === 'buy' ? '그래도 매수할게요' : '그래도 매도할게요'}
+  cancelText="다시 볼게요"
+  confirmKind={side === 'buy' ? 'up' : 'down'}
+  busy={submitting}
+  onconfirm={() => submit(true)}
+>
+  <p class="big-lead">이 주문 금액은 총자산의 <b class="num">{Math.round(bigRatio * 100)}%</b>예요.</p>
+  <div class="card surface big-sum">
+    <div class="between"><span class="sub">주문</span><b>+{level} 카드 {qty}장 {side === 'buy' ? '매수' : '매도'}</b></div>
+    <div class="between"><span class="sub">방식</span><span>{type === 'market' ? '지금 바로 (시장가)' : `${gold(price)}에 예약`}</span></div>
+    {#if type === 'market' && quote}<div class="between"><span class="sub">예상 평균 가격</span><span class="num">{gold(quote.avgPrice)}</span></div>{/if}
+    <div class="between"><span class="sub">{side === 'buy' ? '내는 금액' : '받는 금액'} (수수료 포함)</span><b class="num">{gold(totalNow)}</b></div>
+    <div class="between"><span class="sub">내 총자산</span><span class="num">{gold(app.bal?.total)}</span></div>
+  </div>
+  {#if side === 'buy'}
+    <p class="t-caption sub">한 종목에 자산이 몰리면 가격이 떨어질 때 손실이 커요. 가격과 수량을 다시 확인해 주세요.</p>
+  {:else}
+    <p class="t-caption sub">한 번에 많이 팔면 낮은 가격까지 내려가며 체결될 수 있어요. 가격과 수량을 다시 확인해 주세요.</p>
+  {/if}
+</Modal>
+
 <style>
+  .big-lead {
+    margin: 0;
+  }
+  .big-sum {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+  }
   .detail {
     padding-bottom: 96px;
   }
