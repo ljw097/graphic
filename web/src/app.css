@@ -7,12 +7,24 @@
   --text-sub: #6b6b73;
   --accent: #111113;
   --accent-fg: #ffffff;
-  --up: #e5484d;
+  /* 글자로도 쓰이는 색은 흰 배경에서 4.5:1 이상 */
+  --up: #d6363c;
   --down: #3e63dd;
-  --success: #2f9e6b;
-  --danger: #e5484d;
+  --success: #218559;
+  --danger: #d6363c;
   --warn: #e8833a;
+  --warn-ink: #b85a14;
   --power: #f5b400;
+  /* 색 버튼 위 글자 */
+  --on-color: #ffffff;
+  --on-warn: #1a1206;
+  /* 스위치 손잡이·가림막·그림자 */
+  --knob: #ffffff;
+  --scrim: rgba(0, 0, 0, 0.45);
+  --scrim-strong: rgba(0, 0, 0, 0.5);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-sheet: 0 -4px 24px rgba(0, 0, 0, 0.08);
+  --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.25);
 
   --g-common: #8a8f98;
   --g-rare_g: #2f9e6b;
@@ -30,7 +42,7 @@
   --instant: 100ms ease-out;
   --quick: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --standard: 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  --emphasis: 450ms cubic-bezier(0.34, 1.4, 0.4, 1);
+  --emphasis: 450ms cubic-bezier(0.22, 1, 0.36, 1);
 
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
@@ -49,13 +61,20 @@
   --down: #6e8bff;
   --success: #3dd68c;
   --danger: #ff6b6f;
+  --warn-ink: #e8833a;
+  /* 밝은 색 버튼에는 흰 글자가 3:1도 안 나와서 어두운 글자를 쓴다 */
+  --on-color: #0f0f11;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --scrim-strong: rgba(0, 0, 0, 0.65);
+  --shadow-sheet: 0 -4px 24px rgba(0, 0, 0, 0.4);
+  --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.5);
   color-scheme: dark;
 }
 
 /* 상승 초록 / 하락 빨강 */
 :root[data-updown='green'] {
-  --up: #2f9e6b;
-  --down: #e5484d;
+  --up: #218559;
+  --down: #d6363c;
 }
 :root[data-theme='dark'][data-updown='green'] {
   --up: #3dd68c;
@@ -160,7 +179,7 @@ a {
   color: var(--text);
 }
 .odds-mid {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 .odds-low {
   color: var(--danger);
@@ -211,6 +230,17 @@ a {
     background var(--quick),
     color var(--quick);
 }
+/* 칩·세그먼트가 30~36px로 낮아도 누르는 영역은 위아래로 넓혀 44px 가까이 */
+.chip,
+.seg button {
+  position: relative;
+}
+.chip::after,
+.seg button::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
 .chip.on {
   background: var(--accent);
   color: var(--accent-fg);
@@ -257,6 +287,7 @@ a {
   background: var(--line);
   margin: 4px 0;
 }
+/* .calm: 움직임 줄이기에서도 유지되는 제자리 신호 */
 .skeleton {
   background: linear-gradient(90deg, var(--surface) 25%, var(--line) 50%, var(--surface) 75%);
   background-size: 200% 100%;
@@ -279,19 +310,34 @@ a {
   clip: rect(0 0 0 0);
 }
 
+/* 움직임 줄이기: 위치·크기가 움직이는 연출은 끄고, 상태를 알려 주는 신호는
+   제자리에서 옅어졌다 진해지는 방식으로 남긴다. 설정의 '끄기'가 기기 설정보다 우선한다. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  :root:not([data-reduce='0']) *:not(.calm),
+  :root:not([data-reduce='0']) *::before,
+  :root:not([data-reduce='0']) *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 120ms !important;
   }
+  :root:not([data-reduce='0']) .skeleton {
+    background: var(--line);
+    animation: calm-pulse 1.6s infinite ease-in-out !important;
+  }
 }
-:root[data-reduce='1'] *,
+:root[data-reduce='1'] *:not(.calm),
 :root[data-reduce='1'] *::before,
 :root[data-reduce='1'] *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 120ms !important;
+}
+:root[data-reduce='1'] .skeleton {
+  background: var(--line);
+  animation: calm-pulse 1.6s infinite ease-in-out !important;
+}
+@keyframes calm-pulse {
+  50% {
+    opacity: 0.45;
+  }
 }

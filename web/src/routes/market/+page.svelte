@@ -115,7 +115,7 @@
     padding: 1px 6px;
     border-radius: 6px;
     background: var(--warn);
-    color: #fff;
+    color: var(--on-warn);
     font-weight: 700;
     margin-right: 4px;
   }
@@ -133,7 +133,13 @@
   }
   .sorts {
     display: flex;
-    gap: 10px;
+    gap: 4px;
+    margin: -11px -6px;
+  }
+  /* 글자만 보이는 정렬 버튼도 누르는 높이는 44px */
+  .sorts button {
+    min-height: 44px;
+    padding: 0 6px;
   }
   .sorts button.on {
     color: var(--text);

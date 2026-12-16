@@ -17,7 +17,8 @@
     height: 22px;
     padding: 0 8px;
     border-radius: 999px;
-    color: var(--c);
+    /* 등급색을 본문색 쪽으로 당겨 두 테마 모두 4.5:1 이상 */
+    color: color-mix(in srgb, var(--c) 60%, var(--text));
     background: color-mix(in srgb, var(--c) 12%, transparent);
     font-weight: 700;
     font-size: 13px;
@@ -37,12 +38,11 @@
     padding: 0 12px;
   }
   .myth {
-    background: linear-gradient(90deg, #c9a22722, #f2d16b33);
-    color: #b8901d;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--g-myth) 14%, transparent), color-mix(in srgb, var(--g-myth-2) 20%, transparent));
   }
   .n {
     display: inline-block;
-    animation: odo 0.45s cubic-bezier(0.34, 1.4, 0.4, 1);
+    animation: odo 0.45s cubic-bezier(0.22, 1, 0.36, 1);
   }
   @keyframes odo {
     from {

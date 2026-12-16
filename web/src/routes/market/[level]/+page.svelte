@@ -200,6 +200,7 @@
 </script>
 
 <div class="page stack detail">
+  <h1 class="sr-only">+{level} 카드 시세</h1>
   <header class="between top">
     <button class="row back" onclick={() => (history.length > 1 ? history.back() : goto('/market'))} aria-label="뒤로"><Icon name="back" /></button>
     <span class="row"><LevelBadge {level} /> <span class="t-caption sub">GP{String(level).padStart(2, '0')} · {g.name}</span></span>
@@ -436,7 +437,7 @@
     color: var(--text-sub);
   }
   .fav.on {
-    color: var(--g-myth);
+    color: color-mix(in srgb, var(--g-myth) 75%, var(--text));
   }
   .fav.on :global(path) {
     fill: currentColor;
@@ -575,6 +576,6 @@
     gap: 4px;
   }
   .warnc {
-    color: var(--warn);
+    color: var(--warn-ink);
   }
 </style>

@@ -43,21 +43,21 @@
     z-index: 80;
     max-width: calc(100vw - 40px);
     padding: 10px 16px;
-    border-radius: 999px;
+    width: max-content;
+    border-radius: 18px;
     background: var(--text);
     color: var(--bg);
     font-size: 14px;
     font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    text-align: center;
+    word-break: keep-all;
     animation:
       drop 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
       out 0.3s 2.1s forwards;
   }
   .toast.error {
     background: var(--danger);
-    color: #fff;
+    color: var(--on-color);
   }
   @keyframes drop {
     from {
@@ -85,10 +85,10 @@
     align-items: center;
     font-size: 13px;
     font-weight: 600;
-    color: var(--c);
+    color: color-mix(in srgb, var(--c) 60%, var(--text));
   }
   .feed.rumor {
-    --c: var(--warn) !important;
+    --c: var(--warn-ink) !important;
   }
   .txt {
     white-space: nowrap;

@@ -5,7 +5,7 @@
   import { page } from '$app/state';
   import { api, ApiError, newKey } from '$lib/api';
   import { app, powerNow, available, toast, loadSummary } from '$lib/state.svelte';
-  import { gold, won, mss, fee, gradeOf, gradeColor, oddsTone } from '$lib/format';
+  import { gold, won, mss, fee, gradeOf, gradeColor, gradeInk, oddsTone } from '$lib/format';
   import { fx } from '$lib/settings.svelte';
   import { haptic } from '$lib/haptics';
   import * as sfx from '$lib/sound';
@@ -378,7 +378,17 @@
     const onMq = () => (wide = mq.matches);
     mq.addEventListener('change', onMq);
     const kd = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT' || askOpen) return;
+      // 다른 버튼·링크·입력에 초점이 있으면 그 컨트롤의 Enter/Space를 가로채지 않는다
+      // (예: '+0 팔러 가기'에서 Enter를 눌렀는데 강화가 되는 일)
+      const t = e.target as HTMLElement | null;
+      const onControl = !!t?.closest?.('a, button, input, select, textarea, [role="switch"], [role="button"], [tabindex]:not([tabindex="-1"])');
+      if (askOpen || (onControl && t !== assembleBtn)) return;
+      // 조립 버튼에서 Enter는 강화가 아니라 조립 한 번
+      if (e.key === 'Enter' && t === assembleBtn) {
+        e.preventDefault();
+        if (!e.repeat) doAssemble(1000);
+        return;
+      }
       if (e.code === 'Space') {
         if (!e.repeat) holdDown(e);
         e.preventDefault();
@@ -411,6 +421,7 @@
 </script>
 
 <div class="ws page" class:dim>
+  <h1 class="sr-only">강화</h1>
   <div class="left">
     <!-- ① 전력 -->
     <section class="power">
@@ -481,14 +492,14 @@
       {#if dim}
         <div class="oc num" aria-hidden="true">
           <span class="mhz">{won(mhz)} MHz</span>
-          <span class="thermo"><i style:height="{thermo * 100}%" class:hot={thermo > 0.7}></i></span>
+          <span class="thermo"><i style:transform="scaleY({thermo})" class:hot={thermo > 0.7}></i></span>
         </div>
       {/if}
 
       {#if stage === 'success'}
         <div class="res ok">
           <span class="big">성공!</span>
-          {#if gradeUp}<span class="t-caption" style:color={gradeColor(selected)}>{gradeUp}</span>{/if}
+          {#if gradeUp}<span class="t-caption" style:color={gradeInk(selected)}>{gradeUp}</span>{/if}
           {#if selected < 20}<span class="t-caption sub num">다음 +{selected} → +{selected + 1} · 성공 <b class="em {oddsTone(P(selected))}">{Math.round(P(selected) * 100)}%</b> · 비용 <b class="em">{won(COST(selected))} G</b></span>{/if}
         </div>
       {:else if stage === 'burned' && result}
@@ -502,7 +513,7 @@
         <div class="info">
           <div class="cur num">
             <span class="t-micro sub">현재 강화</span>
-            <b class="lv" style:color={selected < 5 ? null : gradeColor(selected)}>+{selected}</b>
+            <b class="lv" style:color={selected < 5 ? null : gradeInk(selected)}>+{selected}</b>
             {#if selected < 20}<span class="sub t-headline">→ +{selected + 1}</span>{/if}
           </div>
           {#if selected < 20}
@@ -512,7 +523,7 @@
             </div>
             <div class="t-caption danger">실패하면 카드가 타버려요</div>
           {:else}
-            <div class="t-headline" style="color:var(--g-myth)">최대 단계 · 거래만 할 수 있어요</div>
+            <div class="t-headline" style="color:color-mix(in srgb, var(--g-myth) 60%, var(--text))">최대 단계 · 거래만 할 수 있어요</div>
           {/if}
         </div>
       {/if}
@@ -949,11 +960,10 @@
   }
   .thermo i {
     position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
+    inset: 0;
     background: var(--warn);
-    transition: height 0.3s;
+    transform-origin: bottom;
+    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .thermo i.hot {
     background: var(--danger);
@@ -1005,7 +1015,7 @@
   .res .big {
     font-size: 28px;
     font-weight: 800;
-    animation: spring 0.45s cubic-bezier(0.34, 1.6, 0.4, 1);
+    animation: pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .res.ok .big {
     color: var(--success);
@@ -1013,7 +1023,7 @@
   .res.bad .big {
     color: var(--danger);
   }
-  @keyframes spring {
+  @keyframes pop {
     from {
       transform: scale(0.3);
       opacity: 0;
@@ -1033,14 +1043,14 @@
   .flash {
     position: fixed;
     inset: 0;
-    background: #fff;
+    background: var(--knob);
     opacity: 0;
     z-index: 75;
     pointer-events: none;
     animation: flash 0.12s ease-out;
   }
   .flash.gold {
-    background: #f2d16b;
+    background: var(--g-myth-2);
     animation: flash 0.5s ease-out;
   }
   @keyframes flash {
@@ -1070,7 +1080,7 @@
     margin: -300px;
     z-index: 4;
     pointer-events: none;
-    background: repeating-conic-gradient(from 0deg, rgba(242, 209, 107, 0.45) 0deg 6deg, transparent 6deg 30deg);
+    background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--g-myth-2) 45%, transparent) 0deg 6deg, transparent 6deg 30deg);
     -webkit-mask: radial-gradient(closest-side, #000 20%, transparent);
     mask: radial-gradient(closest-side, #000 20%, transparent);
     animation: rays 2.5s linear forwards;

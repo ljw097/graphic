@@ -72,7 +72,7 @@
       <span class="t-caption sub">닉네임</span>
       <input bind:value={nickname} oninput={onNick} maxlength="12" autocomplete="nickname" placeholder="2~12자" required />
       {#if status === 'ok'}<span class="t-caption success">사용 가능</span>{/if}
-      {#if status === 'exists'}<span class="t-caption" style="color:var(--warn)">이미 있어요 · 내 닉네임이면 PIN으로 다시 들어오세요</span>{/if}
+      {#if status === 'exists'}<span class="t-caption" style="color:var(--warn-ink)">이미 있어요 · 내 닉네임이면 PIN으로 다시 들어오세요</span>{/if}
       {#if status === 'bad'}<span class="t-caption danger">{reason}</span>{/if}
     </label>
     <label class="field">

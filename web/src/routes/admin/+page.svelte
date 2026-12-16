@@ -317,7 +317,7 @@
                 <thead><tr><th class="num">번호</th><th>닉네임</th><th>상태</th><th class="num">총자산</th><th class="num">골드</th></tr></thead>
                 <tbody>
                   {#each accounts as a (a.id)}
-                    <tr class="click" class:sel={picked?.id === a.id} onclick={() => openAccount(a.id)}>
+                    <tr class="click" class:sel={picked?.id === a.id} tabindex="0" aria-selected={picked?.id === a.id} onclick={() => openAccount(a.id)} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openAccount(a.id))}>
                       <td class="num">{a.id}</td>
                       <td>{a.nickname}</td>
                       <td>{a.status === 'suspended' ? '정지' : '정상'}</td>
@@ -835,7 +835,7 @@
     font-size: 13px;
   }
   .warnc {
-    color: var(--warn);
+    color: var(--warn-ink);
   }
   .okc {
     color: var(--success);

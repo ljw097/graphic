@@ -69,7 +69,7 @@
 
 <div class="page home">
   <section class="hello">
-    <div class="t-title">{app.me?.nickname} 님</div>
+    <h1 class="t-title">{app.me?.nickname} 님</h1>
     <div class="t-caption sub">{situation}</div>
   </section>
 
@@ -83,9 +83,9 @@
         <div class="t-display"><Counter value={total} /> G</div>
         <LineChart points={history} height={48} showAxis={false} />
         <div class="bar" aria-hidden="true">
-          <span style:width="{comp[0] * 100}%" class="b0"></span>
-          <span style:width="{comp[1] * 100}%" class="b1"></span>
-          <span style:width="{comp[2] * 100}%" class="b2"></span>
+          <span style:transform="scaleX({comp[0]})" class="b0"></span>
+          <span style:transform="translateX({comp[0] * 100}%) scaleX({comp[1]})" class="b1"></span>
+          <span style:transform="translateX({(comp[0] + comp[1]) * 100}%) scaleX({comp[2]})" class="b2"></span>
         </div>
         <div class="legend t-micro sub row"><i class="b0"></i>골드 <i class="b1"></i>카드 <i class="b2"></i>주문에 묶임</div>
         {#if expand}
@@ -162,6 +162,9 @@
     flex-direction: column;
     gap: var(--gap);
   }
+  .hello h1 {
+    margin: 0;
+  }
   .hello {
     padding: 8px 0 4px;
   }
@@ -183,14 +186,18 @@
     width: 100%;
   }
   .bar {
-    display: flex;
+    position: relative;
     height: 8px;
     border-radius: 4px;
     overflow: hidden;
     background: var(--surface);
   }
+  /* 세 칸을 겹쳐 놓고 위치·배율만 바꿔 다시 배치 없이 움직인다 */
   .bar span {
-    transition: width var(--standard);
+    position: absolute;
+    inset: 0;
+    transform-origin: left;
+    transition: transform var(--standard);
   }
   .b0 {
     background: var(--text);
@@ -233,7 +240,7 @@
   }
   .odo {
     display: inline-block;
-    animation: odo 0.45s cubic-bezier(0.34, 1.4, 0.4, 1);
+    animation: odo 0.45s cubic-bezier(0.22, 1, 0.36, 1);
   }
   @keyframes odo {
     from {
@@ -251,7 +258,7 @@
   }
   .chip.full {
     border-color: var(--warn);
-    color: var(--warn);
+    color: var(--warn-ink);
   }
   .movers {
     margin-top: 10px;

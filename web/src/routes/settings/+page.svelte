@@ -139,8 +139,8 @@
 
 <Sheet bind:open={pinOpen} title="PIN 바꾸기">
   <div class="stack">
-    <input class="inp num" type="password" inputmode="numeric" maxlength="6" placeholder="지금 PIN" bind:value={oldPin} autocomplete="current-password" />
-    <input class="inp num" type="password" inputmode="numeric" maxlength="6" placeholder="새 PIN (숫자 6자리)" bind:value={newPin} autocomplete="new-password" />
+    <input class="inp num" type="password" inputmode="numeric" maxlength="6" placeholder="지금 PIN" aria-label="지금 PIN" bind:value={oldPin} autocomplete="current-password" />
+    <input class="inp num" type="password" inputmode="numeric" maxlength="6" placeholder="새 PIN (숫자 6자리)" aria-label="새 PIN (숫자 6자리)" bind:value={newPin} autocomplete="new-password" />
     <Button busy={pinBusy} disabled={oldPin.length !== 6 || newPin.length !== 6} onclick={changePin}>바꾸기</Button>
   </div>
 </Sheet>
@@ -204,15 +204,16 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--knob);
     transition: transform var(--quick);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    box-shadow: var(--shadow-knob);
   }
   .sw:checked {
     background: var(--accent);
   }
   .sw:checked::after {
     transform: translateX(18px);
+    background: var(--accent-fg);
   }
   .seg.small button {
     height: 32px;

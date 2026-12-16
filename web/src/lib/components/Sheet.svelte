@@ -50,7 +50,7 @@
   .scrim {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--scrim);
     z-index: 60;
   }
   .sheet {
@@ -62,7 +62,7 @@
     overflow: auto;
     background: var(--bg);
     border-radius: 20px 20px 0 0;
-    box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.08);
+    box-shadow: var(--shadow-sheet);
     z-index: 61;
     padding: 0 var(--pad) calc(20px + var(--safe-b));
     animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);

@@ -58,6 +58,8 @@ export const GRADE_COLOR: Record<GradeId, string> = {
   myth: '#C9A227',
 };
 export const gradeColor = (level: number) => GRADE_COLOR[gradeOf(level).id];
+/** 글자에 쓰는 등급색: 본문색 쪽으로 당겨 밝은·어두운 테마 모두 4.5:1 이상 */
+export const gradeInk = (level: number) => `color-mix(in srgb, ${gradeColor(level)} 60%, var(--text))`;
 
 export function tickSize(price: number) {
   if (price < 1_000) return 1;

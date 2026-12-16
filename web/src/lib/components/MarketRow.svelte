@@ -57,7 +57,7 @@
   }
   .pill {
     background: color-mix(in srgb, var(--warn) 14%, transparent);
-    color: var(--warn);
+    color: var(--warn-ink);
     border-radius: 999px;
     padding: 1px 6px;
     font-weight: 600;

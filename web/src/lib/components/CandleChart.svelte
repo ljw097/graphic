@@ -173,7 +173,7 @@
     font-variant-numeric: tabular-nums;
   }
   .ax.now {
-    fill: #fff;
+    fill: var(--on-color);
     font-weight: 600;
   }
   .grid {

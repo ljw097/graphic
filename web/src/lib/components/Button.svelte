@@ -40,7 +40,7 @@
   }}
 >
   {#if busy}
-    <span class="dots"><i></i><i></i><i></i></span>
+    <span class="dots"><i class="calm"></i><i class="calm"></i><i class="calm"></i></span>
   {:else}
     {@render children()}
   {/if}
@@ -81,15 +81,15 @@
   }
   .up {
     background: var(--up);
-    color: #fff;
+    color: var(--on-color);
   }
   .down {
     background: var(--down);
-    color: #fff;
+    color: var(--on-color);
   }
   .danger {
     background: var(--danger);
-    color: #fff;
+    color: var(--on-color);
   }
   .surface {
     background: var(--surface);
@@ -123,6 +123,24 @@
   }
   .dots i:nth-child(3) {
     animation-delay: 0.3s;
+  }
+  /* 움직임 줄이기: 튀어 오르지 않고 제자리에서 깜빡인다 */
+  @media (prefers-reduced-motion: reduce) {
+    :global(:root:not([data-reduce='0'])) .dots i {
+      animation-name: dot-calm;
+    }
+  }
+  :global(:root[data-reduce='1']) .dots i {
+    animation-name: dot-calm;
+  }
+  @keyframes dot-calm {
+    0%,
+    100% {
+      opacity: 0.25;
+    }
+    50% {
+      opacity: 1;
+    }
   }
   @keyframes dot {
     0%,

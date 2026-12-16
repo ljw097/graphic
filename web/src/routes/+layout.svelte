@@ -22,6 +22,24 @@
   const bare = $derived(path.startsWith('/login') || path.startsWith('/result') || path.startsWith('/lobby'));
   const tabRoots = ['/', '/workshop', '/market', '/vault', '/settings'];
   const isSub = $derived(!tabRoots.includes(path));
+  // 탭 제목: 화면이 바뀌면 화면 낭독기도 이 제목을 읽는다
+  const NAMES: [string, string][] = [
+    ['/market/orders', '내 주문'],
+    ['/market/', '시세'],
+    ['/market', '거래'],
+    ['/workshop', '강화'],
+    ['/vault', '보관함'],
+    ['/settings', '설정'],
+    ['/rank', '순위'],
+    ['/result', '결과'],
+    ['/lobby', '개장 대기'],
+    ['/login', '입장'],
+    ['/verify', '결과 검증'],
+  ];
+  const pageTitle = $derived.by(() => {
+    const name = path === '/' ? '홈' : NAMES.find(([p]) => path.startsWith(p))?.[1];
+    return name ? `${name} · 그래픽카드 강화 거래소` : '그래픽카드 강화 거래소';
+  });
 
   function route() {
     if (!app.ready || isAdmin) return;
@@ -93,6 +111,8 @@
   });
 </script>
 
+<svelte:head>{#if !isAdmin}<title>{pageTitle}</title>{/if}</svelte:head>
+
 {#if isAdmin}
   {@render children()}
 {:else if !app.ready}
@@ -147,7 +167,7 @@
     top: calc(44px + var(--safe-t));
     z-index: 38;
     background: var(--warn);
-    color: #fff;
+    color: var(--on-warn);
     text-align: center;
     padding: 6px;
     font-weight: 600;

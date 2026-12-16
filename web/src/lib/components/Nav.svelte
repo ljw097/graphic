@@ -95,7 +95,7 @@
     padding: 0 4px;
     border-radius: 8px;
     background: var(--up);
-    color: #fff;
+    color: var(--on-color);
     font-size: 10px;
     font-weight: 700;
     line-height: 16px;

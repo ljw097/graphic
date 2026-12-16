@@ -89,7 +89,7 @@
   .scrim {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--scrim-strong);
     z-index: 80;
   }
   .wrap {
@@ -109,14 +109,7 @@
     background: var(--bg);
     border-radius: 20px;
     padding: 20px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
-    border-top: 4px solid var(--warn);
-  }
-  .modal.danger {
-    border-top-color: var(--danger);
-  }
-  .modal.info {
-    border-top-color: var(--accent);
+    box-shadow: var(--shadow-modal);
   }
   .head {
     display: flex;
@@ -135,11 +128,12 @@
     display: grid;
     place-items: center;
     font-weight: 800;
-    color: #fff;
+    color: var(--on-warn);
     background: var(--warn);
   }
   .danger .icon {
     background: var(--danger);
+    color: var(--on-color);
   }
   .info .icon {
     background: var(--accent);

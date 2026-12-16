@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
   import { toast } from '$lib/state.svelte';
-  import { gold, won, pct, dir, gradeColor } from '$lib/format';
+  import { gold, won, pct, dir, gradeColor, gradeInk } from '$lib/format';
   import { goldDust, confetti } from '$lib/fx';
   import { sprite } from '$lib/pixel/sprites.svelte';
   import { gradeOf } from '$lib/format';
@@ -119,6 +119,7 @@
 </script>
 
 <div class="page stack res">
+  <h1 class="sr-only">최종 결과</h1>
   {#if err}
     <div class="card t-body">{err}</div>
   {:else if r}
@@ -131,7 +132,7 @@
     <div class="card stats t-body">
       <div class="between"><span class="sub">최종 자산</span><b class="num">{gold(r.total)}</b></div>
       <div class="between"><span class="sub">시작 대비</span><span class="num {dir(r.change)}">{pct(r.change)}</span></div>
-      <div class="between"><span class="sub">최고로 만든 카드</span><span class="num" style:color={gradeColor(maxLv)}>+{maxLv}</span></div>
+      <div class="between"><span class="sub">최고로 만든 카드</span><span class="num" style:color={gradeInk(maxLv)}>+{maxLv}</span></div>
       <div class="between"><span class="sub">강화</span><span class="num">{enhTries}번 (성공 {r.stats.enhanceOk} · 타버림 {r.stats.enhanceBurn})</span></div>
       <div class="between"><span class="sub">조립한 +0 카드</span><span class="num">{won(r.stats.assembled)}장</span></div>
       <div class="between"><span class="sub">거래</span><span class="num">{won(r.stats.trades)}번</span></div>

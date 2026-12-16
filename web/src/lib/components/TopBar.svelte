@@ -75,7 +75,7 @@
     background: var(--surface);
   }
   .clock.orange {
-    color: var(--warn);
+    color: var(--warn-ink);
   }
   .clock.red {
     color: var(--danger);

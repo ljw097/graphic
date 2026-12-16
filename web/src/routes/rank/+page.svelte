@@ -93,7 +93,7 @@
 
 <div class="page">
   <div class="between head">
-    <a href="/" class="row t-title"><Icon name="back" /> 순위</a>
+    <h1 class="t-title"><a href="/" class="row"><Icon name="back" /> 순위</a></h1>
     <span class="t-caption sub">{at ? `${ago(now - at)} 갱신` : ''}</span>
   </div>
   {#if app.event?.phase === 'closing'}
@@ -107,7 +107,7 @@
     </div>
     <label class="switch t-caption">
       AI 포함
-      <input type="checkbox" checked={scope === 'all'} onchange={(e) => setScope((e.currentTarget as HTMLInputElement).checked ? 'all' : 'human')} />
+      <input type="checkbox" role="switch" checked={scope === 'all'} onchange={(e) => setScope((e.currentTarget as HTMLInputElement).checked ? 'all' : 'human')} />
       <span class="knob"></span>
     </label>
   </div>
@@ -178,12 +178,15 @@
 </Sheet>
 
 <style>
+  .head h1 {
+    margin: 0;
+  }
   .head {
     padding: 4px 0 8px;
   }
   .notice {
     background: color-mix(in srgb, var(--warn) 12%, transparent);
-    color: var(--warn);
+    color: var(--warn-ink);
     padding: 8px 12px;
     border-radius: 10px;
     margin-bottom: 8px;
@@ -225,6 +228,10 @@
     position: absolute;
     opacity: 0;
   }
+  .switch input:focus-visible + .knob {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   .knob {
     width: 40px;
     height: 24px;
@@ -241,15 +248,16 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--knob);
     transition: transform var(--quick);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    box-shadow: var(--shadow-knob);
   }
   .switch input:checked + .knob {
     background: var(--text);
   }
   .switch input:checked + .knob::after {
     transform: translateX(16px);
+    background: var(--bg);
   }
   .list {
     position: relative;

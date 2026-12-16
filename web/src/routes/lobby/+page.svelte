@@ -43,6 +43,7 @@
 </script>
 
 <div class="lobby page">
+  <h1 class="sr-only">개장 대기</h1>
   <div class="head">
     <div class="t-caption sub">개장까지</div>
     <div class="t-display num">{hms(left)}</div>
@@ -166,7 +167,7 @@
     }
     55% {
       transform: scale(1);
-      filter: drop-shadow(0 0 10px #2f9e6b);
+      filter: drop-shadow(0 0 10px var(--g-rare_g));
     }
     75% {
       filter: grayscale(1) brightness(0.5);
@@ -191,17 +192,28 @@
   .dots {
     display: flex;
     justify-content: center;
-    gap: 6px;
     margin-top: 10px;
   }
+  /* 점은 6px이지만 누르는 영역은 24×44px */
   .dots button {
+    width: 24px;
+    height: 44px;
+    margin: -19px 0;
+    display: grid;
+    place-items: center;
+  }
+  .dots button::before {
+    content: '';
     width: 6px;
     height: 6px;
     border-radius: 3px;
     background: var(--line);
-    transition: width var(--quick);
+    /* 고정 크기 버튼 안에서만 늘어나 주변 배치는 움직이지 않는다 */
+    transition:
+      width var(--quick),
+      background var(--quick);
   }
-  .dots button.on {
+  .dots button.on::before {
     width: 18px;
     background: var(--text);
   }
