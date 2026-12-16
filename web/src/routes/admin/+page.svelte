@@ -161,7 +161,11 @@
     const v = ev?.vi;
     if (v && !viForm) viForm = { move: Math.round(v.move * 1000) / 10, window: Math.round(v.windowMs / 1000), dur: Math.round(v.durationMs / 1000) };
   });
-  const viFormOk = $derived(!!viForm && viForm.move >= 1 && viForm.move <= 50 && viForm.window >= 10 && viForm.window <= 1800 && viForm.dur >= 10 && viForm.dur <= 1800);
+  const inR = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  const viMoveOk = $derived(!viForm || inR(viForm.move, 1, 50));
+  const viWindowOk = $derived(!viForm || inR(viForm.window, 10, 1800));
+  const viDurOk = $derived(!viForm || inR(viForm.dur, 10, 1800));
+  const viFormOk = $derived(!!viForm && viMoveOk && viWindowOk && viDurOk);
   const viDirty = $derived(
     !!viForm && !!ev?.vi && (viForm.move !== Math.round(ev.vi.move * 1000) / 10 || viForm.window !== Math.round(ev.vi.windowMs / 1000) || viForm.dur !== Math.round(ev.vi.durationMs / 1000)),
   );
@@ -489,13 +493,23 @@
             {/if}
             {#if viForm}
               <h3>기준</h3>
-              <div class="inline">
-                <input type="number" min="1" max="50" step="0.5" bind:value={viForm.move} aria-label="움직임 기준(%)" />
-                <span>% 넘게,</span>
-                <input type="number" min="10" max="1800" step="10" bind:value={viForm.window} aria-label="감시 시간(초)" />
-                <span>초 안에 움직이면</span>
-                <input type="number" min="10" max="1800" step="10" bind:value={viForm.dur} aria-label="정지 시간(초)" />
-                <span>초 멈춤</span>
+              <p class="sub small">감시 시간 안에 움직임 기준보다 크게 오르거나 내리면, 정지 시간 동안 멈춰요.</p>
+              <div class="vi-fields">
+                <label class="vi-f">
+                  <span>움직임 기준</span>
+                  <span class="vi-in"><input type="number" min="1" max="50" step="0.5" bind:value={viForm.move} aria-invalid={!viMoveOk} aria-describedby="vi-err" /><span class="sub">%</span></span>
+                  <span class="sub small">1~50</span>
+                </label>
+                <label class="vi-f">
+                  <span>감시 시간</span>
+                  <span class="vi-in"><input type="number" min="10" max="1800" step="10" bind:value={viForm.window} aria-invalid={!viWindowOk} aria-describedby="vi-err" /><span class="sub">초</span></span>
+                  <span class="sub small">10~1800</span>
+                </label>
+                <label class="vi-f">
+                  <span>정지 시간</span>
+                  <span class="vi-in"><input type="number" min="10" max="1800" step="10" bind:value={viForm.dur} aria-invalid={!viDurOk} aria-describedby="vi-err" /><span class="sub">초</span></span>
+                  <span class="sub small">10~1800</span>
+                </label>
               </div>
               <div class="inline">
                 <button
@@ -504,7 +518,7 @@
                   onclick={() => viForm && saveVi({ movePct: Number(viForm.move), windowSec: Number(viForm.window), durationSec: Number(viForm.dur) }, 'VI 기준 저장', `VI 기준을 ${viForm.move}% · ${viForm.window}초 감시 · ${viForm.dur}초 정지로 바꿀까요?`)}>기준 저장</button
                 >
                 {#if viDirty}<button disabled={busy} onclick={() => (viForm = null)}>되돌리기</button>{/if}
-                {#if viForm && !viFormOk}<span class="err small">기준은 1~50%, 시간은 10~1800초로 정해 주세요</span>{/if}
+                <span id="vi-err" class="err small" role="alert">{viForm && !viFormOk ? '범위를 벗어난 값이 있어요: 움직임 기준은 1~50%, 시간은 10~1800초' : ''}</span>
               </div>
               <p class="sub small">기본값: 10% · 120초 감시 · 120초 정지. 서버를 다시 켜도 여기서 바꾼 값이 남아요. 처음 값은 .env의 VI_ENABLED, VI_MOVE_PCT, VI_WINDOW_SEC, VI_DURATION_SEC로 정해요.</p>
             {/if}
@@ -1071,6 +1085,35 @@
     overflow-x: auto;
     max-height: 260px;
     margin: 6px 0 0;
+  }
+  /* VI 기준: 라벨 붙은 세 칸. 좁으면 아래로 내려간다 */
+  .vi-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 10px;
+    margin: 8px 0;
+  }
+  .vi-f {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .vi-f .small {
+    font-weight: 400;
+  }
+  .vi-in {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .vi-in input {
+    width: 100%;
+    min-width: 0;
+  }
+  .vi-in input[aria-invalid='true'] {
+    border-color: var(--danger);
   }
   .knob {
     display: grid;
