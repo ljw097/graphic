@@ -92,8 +92,12 @@
   }
   .gold {
     position: relative;
-    font-weight: 700;
-    font-size: 15px;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--surface);
+    font-weight: 800;
+    font-size: 16px;
     transition: color 0.4s;
   }
   .gold.up {

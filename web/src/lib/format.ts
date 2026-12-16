@@ -80,3 +80,6 @@ export function roundTick(p: number) {
   return Math.max(1, Math.round(p / t) * t);
 }
 export const fee = (amount: number) => (amount <= 0 ? 0 : Math.max(1, Math.round(amount * 0.0025)));
+
+/** 성공 확률 색: 70% 이상 기본, 50~69% 주황, 50% 미만 빨강 */
+export const oddsTone = (p: number) => (p >= 0.7 ? '' : p >= 0.5 ? 'odds-mid' : 'odds-low');

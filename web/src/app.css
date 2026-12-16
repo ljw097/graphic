@@ -154,6 +154,17 @@ a {
 .success {
   color: var(--success);
 }
+/* 꼭 봐야 하는 숫자(잔액·확률·현재 단계) */
+.em {
+  font-weight: 700;
+  color: var(--text);
+}
+.odds-mid {
+  color: var(--warn);
+}
+.odds-low {
+  color: var(--danger);
+}
 
 .card {
   background: var(--bg);

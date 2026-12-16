@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { api, ApiError, newKey } from '$lib/api';
   import { app, available, holding, serverNow, toast, cancelFrozen } from '$lib/state.svelte';
-  import { gold, won, pct, dir, clock, mss, gradeOf, gradeColor, stepTick, roundTick, tickSize } from '$lib/format';
+  import { gold, won, pct, dir, clock, mss, gradeOf, gradeColor, stepTick, roundTick, tickSize, oddsTone } from '$lib/format';
   import { prefs, savePrefs } from '$lib/settings.svelte';
   import { haptic } from '$lib/haptics';
   import { on } from '$lib/live';
@@ -247,7 +247,7 @@
 
   {#if held > 0}
     <section class="card mine t-body">
-      <div class="between"><span class="sub">내가 가진 카드</span><span class="num">{held}장{app.bal?.cardsRes[level] ? ` (주문에 묶임 ${app.bal.cardsRes[level]})` : ''}</span></div>
+      <div class="between"><span class="sub">내가 가진 카드</span><span class="num"><b class="em">{held}장</b>{app.bal?.cardsRes[level] ? ` (주문에 묶임 ${app.bal.cardsRes[level]})` : ''}</span></div>
       <div class="between"><span class="sub">평가액</span><span class="num">{gold(held * (t?.valuation ?? 0))}</span></div>
       {#if avgCost}<div class="between"><span class="sub">평균 단가</span><span class="num">{gold(avgCost)}</span></div>{/if}
       {#if level < 20}<a class="t-caption link" href="/workshop?level={level}">이 카드 강화하기 ›</a>{/if}
@@ -302,7 +302,7 @@
 
   {#if P}
     <section class="card t-caption sub">
-      +{level} → +{level + 1} 강화: 성공 {Math.round(P.p * 100)}% · 비용 {won(P.cost)} G
+      +{level} → +{level + 1} 강화: 성공 <b class="em {oddsTone(P.p)}">{Math.round(P.p * 100)}%</b> · 비용 <b class="em">{won(P.cost)} G</b>
     </section>
   {/if}
   <div class="spacer"></div>
@@ -360,6 +360,10 @@
       </div>
     {/if}
 
+    <div class="between t-body have">
+      {#if side === 'buy'}<span class="sub">쓸 수 있는 골드</span><b class="num em" class:danger={shortGold}>{gold(app.bal?.gold ?? 0)}</b>
+      {:else}<span class="sub">팔 수 있는 카드</span><b class="num em" class:danger={shortCards}>{available(level)}장</b>{/if}
+    </div>
     <div class="card calc t-body">
       {#if type === 'market'}
         {#if !quote}<div class="sub t-caption">계산 중…</div>
@@ -375,7 +379,7 @@
         <div class="between"><span class="sub">수수료</span><span class="num">{gold(limitCalc.fee)}</span></div>
         <div class="between"><b>{side === 'buy' ? '묶이는 금액' : '받을 금액'}</b><b class="num">{gold(limitCalc.total)}</b></div>
       {/if}
-      {#if shortGold}<div class="t-micro danger">골드가 부족해요 (쓸 수 있는 골드 {gold(app.bal?.gold)})</div>{/if}
+      {#if shortGold}<div class="t-micro danger">골드가 부족해요</div>{/if}
       {#if shortCards}<div class="t-micro danger">팔 수 있는 카드는 {available(level)}장이에요</div>{/if}
     </div>
 

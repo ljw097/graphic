@@ -90,7 +90,7 @@
         <div class="legend t-micro sub row"><i class="b0"></i>골드 <i class="b1"></i>카드 <i class="b2"></i>주문에 묶임</div>
         {#if expand}
           <div class="breakdown t-caption">
-            <div class="between"><span>골드</span><span class="num">{gold(goldAvail)}</span></div>
+            <div class="between"><span>골드</span><b class="num em">{gold(goldAvail)}</b></div>
             <div class="between"><span>카드 평가액</span><span class="num">{gold(cardValue)}</span></div>
             <div class="between"><span>주문에 묶임</span><span class="num">{gold(resValue)}</span></div>
             <div class="between sub"><span>시작 자산</span><span class="num">{gold(startTotal)}</span></div>

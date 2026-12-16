@@ -5,7 +5,7 @@
   import { page } from '$app/state';
   import { api, ApiError, newKey } from '$lib/api';
   import { app, powerNow, available, toast, loadSummary } from '$lib/state.svelte';
-  import { gold, won, mss, fee, gradeOf, gradeColor } from '$lib/format';
+  import { gold, won, mss, fee, gradeOf, gradeColor, oddsTone } from '$lib/format';
   import { fx } from '$lib/settings.svelte';
   import { haptic } from '$lib/haptics';
   import * as sfx from '$lib/sound';
@@ -489,7 +489,7 @@
         <div class="res ok">
           <span class="big">성공!</span>
           {#if gradeUp}<span class="t-caption" style:color={gradeColor(selected)}>{gradeUp}</span>{/if}
-          {#if selected < 20}<span class="t-caption sub num">다음 +{selected} → +{selected + 1} · 성공 {Math.round(P(selected) * 100)}% · 비용 {won(COST(selected))} G</span>{/if}
+          {#if selected < 20}<span class="t-caption sub num">다음 +{selected} → +{selected + 1} · 성공 <b class="em {oddsTone(P(selected))}">{Math.round(P(selected) * 100)}%</b> · 비용 <b class="em">{won(COST(selected))} G</b></span>{/if}
         </div>
       {:else if stage === 'burned' && result}
         <div class="res bad">
@@ -500,12 +500,16 @@
         <div class="res"><span class="t-caption sub">결과를 확인하는 중이에요</span></div>
       {:else if selected >= 0}
         <div class="info">
-          <div class="arrow t-title num">
-            <LevelBadge level={selected} size="lg" />
-            {#if selected < 20}<span class="sub">→</span><LevelBadge level={selected + 1} size="lg" />{/if}
+          <div class="cur num">
+            <span class="t-micro sub">현재 강화</span>
+            <b class="lv" style:color={selected < 5 ? null : gradeColor(selected)}>+{selected}</b>
+            {#if selected < 20}<span class="sub t-headline">→ +{selected + 1}</span>{/if}
           </div>
           {#if selected < 20}
-            <div class="t-headline num">성공 {Math.round(P(selected) * 100)}% · 비용 {won(COST(selected))} G</div>
+            <div class="odds num">
+              <span><span class="t-micro sub">성공 확률</span><b class="pct {oddsTone(P(selected))}">{Math.round(P(selected) * 100)}%</b></span>
+              <span><span class="t-micro sub">강화 비용</span><b class="cost">{won(COST(selected))} G</b></span>
+            </div>
             <div class="t-caption danger">실패하면 카드가 타버려요</div>
           {:else}
             <div class="t-headline" style="color:var(--g-myth)">최대 단계 · 거래만 할 수 있어요</div>
@@ -525,6 +529,13 @@
           <span class="num" class:bold={ev && ev === best}>{ifSuccess ? `약 ${gold(ev)}` : '–'}</span>
         </div>
       </section>
+    {/if}
+
+    {#if selected < 20}
+      <div class="bal between t-body">
+        <span class="sub">보유 골드</span>
+        <span class="num"><b class="em" class:danger={lowGold}>{gold(app.bal?.gold ?? 0)}</b>{#if !lowGold && open}<span class="t-caption sub after">→ 강화 후 {gold((app.bal?.gold ?? 0) - COST(selected))}</span>{/if}</span>
+      </div>
     {/if}
 
     <!-- ⑥ 주 버튼 -->
@@ -600,7 +611,7 @@
   onconfirm={() => enhance(true)}
 >
   <div class="ask-odds">
-    <div><span class="sub t-caption">성공 확률</span><b class="t-title num">{Math.round(P(askLevel) * 100)}%</b></div>
+    <div><span class="sub t-caption">성공 확률</span><b class="t-title num {oddsTone(P(askLevel))}">{Math.round(P(askLevel) * 100)}%</b></div>
     <div><span class="sub t-caption">강화 비용</span><b class="t-title num">{won(COST(askLevel))} G</b></div>
   </div>
   <div class="card surface ask-sum">
@@ -608,7 +619,7 @@
     <div class="between"><span class="sub">지금 매도하면</span><span class="num">{sellNow ? `약 ${gold(sellNow)}` : '매수 호가가 없어요'}</span></div>
     <div class="between"><span class="sub">성공 후 매도하면</span><span class="num">{ifSuccess ? `약 ${gold(ifSuccess)}` : '매수 호가가 없어요'}</span></div>
     <div class="between"><span class="sub">강화의 기대 가치</span><span class="num">{ifSuccess ? `약 ${gold(ev)}` : '–'}</span></div>
-    <div class="between"><span class="sub">강화 뒤 남는 골드</span><span class="num">{gold((app.bal?.gold ?? 0) - COST(askLevel))}</span></div>
+    <div class="between"><span class="sub">강화 뒤 남는 골드</span><b class="num em" class:danger={(app.bal?.gold ?? 0) - COST(askLevel) < COST(Math.min(askLevel + 1, 19))}>{gold((app.bal?.gold ?? 0) - COST(askLevel))}</b></div>
   </div>
   {#if askLevel >= HIGH}
     <p class="t-caption danger">+{HIGH} 이상은 비싼 카드라 매번 확인해요.</p>
@@ -955,10 +966,41 @@
     gap: 4px;
     text-align: center;
   }
-  .arrow {
+  .cur {
     display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .cur .lv {
+    font-size: 34px;
+    line-height: 40px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  .odds {
+    display: flex;
+    gap: 20px;
+  }
+  .odds > span {
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 10px;
+  }
+  .odds .pct {
+    font-size: 28px;
+    line-height: 34px;
+    font-weight: 800;
+  }
+  .odds .cost {
+    font-size: 20px;
+    line-height: 34px;
+    font-weight: 700;
+  }
+  .bal {
+    padding: 0 4px;
+  }
+  .bal .after {
+    margin-left: 6px;
   }
   .res .big {
     font-size: 28px;
