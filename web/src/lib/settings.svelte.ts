@@ -14,6 +14,7 @@ export interface Prefs {
   theme: 'auto' | 'light' | 'dark';
   updown: 'red' | 'green';
   expert: boolean;
+  chart: 'candle' | 'line';
   saver: boolean;
   favorites: number[];
   marketHint: boolean;
@@ -32,6 +33,7 @@ const DEFAULTS: Prefs = {
   theme: 'auto',
   updown: 'red',
   expert: false,
+  chart: 'candle',
   saver: false,
   favorites: [],
   marketHint: true,

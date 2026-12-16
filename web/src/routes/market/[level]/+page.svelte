@@ -28,14 +28,23 @@
   // ── 차트 ──
   type Range = '10m' | '1h' | '6h';
   let range = $state<Range>('1h');
-  let candleMode = $state(false);
   let candles = $state<any[]>([]);
   let fillMarks = $state<{ t: number; side: 'buy' | 'sell' }[]>([]);
-  const IV: Record<Range, { iv: string; ms: number }> = { '10m': { iv: '10s', ms: 600_000 }, '1h': { iv: '1m', ms: 3_600_000 }, '6h': { iv: '5m', ms: 21_600_000 } };
+  const IV: Record<Range, { iv: string; ms: number; step: number }> = {
+    '10m': { iv: '10s', ms: 600_000, step: 10_000 },
+    '1h': { iv: '1m', ms: 3_600_000, step: 60_000 },
+    '6h': { iv: '5m', ms: 21_600_000, step: 300_000 },
+  };
   async function loadChart() {
     const { iv, ms } = IV[range];
     const r = await api(`/market/${level}/candles?interval=${iv}&from=${serverNow() - ms}`);
     candles = r.candles;
+    chartNow = serverNow();
+  }
+  let chartNow = $state(0);
+  function setChart(c: 'candle' | 'line') {
+    prefs.chart = c;
+    savePrefs();
   }
   const points = $derived(candles.map((c) => ({ t: c.t, v: c.c })));
 
@@ -221,10 +230,13 @@
           <button class:on={range === r} onclick={() => (range = r as Range)}>{r === '10m' ? '10분' : r === '1h' ? '1시간' : '전체'}</button>
         {/each}
       </div>
-      {#if prefs.expert}<button class="t-caption sub" onclick={() => (candleMode = !candleMode)}>{candleMode ? '선 그래프' : '봉 그래프'}</button>{/if}
+      <div class="seg small" role="group" aria-label="그래프 모양">
+        <button class:on={prefs.chart !== 'line'} onclick={() => setChart('candle')}>봉</button>
+        <button class:on={prefs.chart === 'line'} onclick={() => setChart('line')}>선</button>
+      </div>
     </div>
-    {#if candleMode && prefs.expert}
-      <CandleChart {candles} height={220} />
+    {#if prefs.chart !== 'line'}
+      <CandleChart {candles} height={220} intervalMs={IV[range].step} now={chartNow} markers={fillMarks} />
     {:else}
       <LineChart {points} height={200} markers={fillMarks} showAxis />
     {/if}

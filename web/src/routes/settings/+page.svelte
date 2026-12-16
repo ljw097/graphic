@@ -118,7 +118,7 @@
       <span class="t-body">오름·내림 색</span>
       {@render seg(prefs.updown, [['red', '오름 빨강 · 내림 파랑'], ['green', '오름 초록 · 내림 빨강']], (v) => set('updown', v))}
     </div>
-    {@render toggle('expert', '전문가 보기', '봉 그래프와 더 자세한 숫자를 보여 줘요')}
+    {@render toggle('expert', '전문가 보기', '더 자세한 숫자를 보여 줘요')}
     {@render toggle('saver', '데이터 절약', '실시간 갱신을 조금 느리게 받아요')}
     {@render toggle('marketHint', '거래 화면 안내 보기')}
   </section>
