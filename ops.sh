@@ -88,7 +88,7 @@ schedule_env() {
   fi
 }
 
-has_flag() { local f="$1"; shift; for a in "$@"; do [ "$a" = "$f" ] && return 0; done; return 1; }
+has_flag() { local f="$1" x; shift; for x in "$@"; do [ "$x" = "$f" ] && return 0; done; return 1; }
 
 backup_remote() { remote "cd $DIR && ts=\$(date +%Y%m%d-%H%M%S) && sudo cp -a data data-backup-\$ts && echo \"백업: $DIR/data-backup-\$ts (\$(sudo du -sh data-backup-\$ts | cut -f1))\""; }
 
@@ -110,6 +110,20 @@ reset() {
 }
 
 deploy() {
+  # 일정 옵션은 새 이벤트(--reset)일 때만 뜻이 있다. 빠뜨리면 조용히 무시되지 않게 먼저 막는다
+  local a
+  for a in "$@"; do
+    case "$a" in
+      --reset) ;;
+      --in|--open|--hours|--backup)
+        if ! has_flag --reset "$@"; then
+          local shown="" x
+          for x in "$@"; do [[ "$x" == *" "* ]] && shown+=" \"$x\"" || shown+=" $x"; done
+          die "$a 는 새 이벤트를 시작할 때만 써요. 데이터를 지우고 시작하려면: ./ops.sh deploy --reset${shown}"
+        fi ;;
+      -*) die "deploy 에 없는 옵션: $a  (./ops.sh help)" ;;
+    esac
+  done
   cd "$ROOT"
   if [ -n "$(git status --porcelain)" ]; then
     say "커밋하지 않은 변경이 있어요. 올라가는 건 마지막 커밋($(git log -1 --format=%h))이에요."
