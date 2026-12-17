@@ -258,6 +258,8 @@
   let slowStart = $state(0);
   /** 그리스 막·쿨러 장착 표시 */
   let greased = $state(false);
+  /** 이번 강화에서 그리스로 오른 확률(%p). 연출 배지에 쓴다 */
+  let greaseBonus = $state(0);
   let fanOn = $state(false);
   let coolKey = $state(0);
   let scrapFly = $state<{ id: number; n: number; x: number; y: number; tx: number; ty: number } | null>(null);
@@ -337,8 +339,10 @@
       thermo = 0.1;
       sfx.fanStart();
       // 아이템 연출은 준비 구간 안에 끼워 넣는다 (강화 타임라인을 늘리지 않음)
+      greaseBonus = useItems.thermal ? Math.round((appliedP(P(level), true) - P(level)) * 100) : 0;
       greased = useItems.thermal;
       fanOn = useItems.cooler;
+      if (greased) haptic(8);
       await wait(250 * k);
       // 오버클럭 3단계 250~1150ms
       stage = 'oc';
@@ -748,7 +752,7 @@
                 <CardGlyph level={result && !result.ok && !result.cooled ? result.from : showLevel} width={160} {spin} burned={stage === 'burned' && reveal >= 1} heat={(stage === 'tension' || stage === 'wait') && !slow ? 1 : 0} shake={(stage === 'tension' || stage === 'wait') && !slow} />
               </div>
             {/key}
-            {#if greased}<span class="grease" transition:fade={{ duration: 200 }}></span>{/if}
+            {#if greased}<span class="grease" out:fade={{ duration: 200 }}><i class="film"></i><i class="shine"></i></span>{/if}
             {#if fanOn}<span class="fanbadge" class:fast={stage === 'cooled'} transition:fade={{ duration: 200 }}><ItemIcon id="cooler" size={22} spin={stage !== 'cooled' || reveal < 3} /></span>{/if}
             {#key coolKey}{#if coolKey && stage === 'cooled' && reveal >= 3}<span class="fanbreak"><ItemIcon id="cooler" size={22} /></span>{/if}{/key}
             {#key waveKey}{#if waveKey && stage === 'success'}<span class="wave" style:--c={gradeColor(selected)}></span>{/if}{/key}
@@ -761,6 +765,7 @@
       {#if dim}
         <div class="oc num" aria-hidden="true">
           <span class="mhz">{won(mhz)} MHz</span>
+          {#if greased && greaseBonus > 0}<span class="gbadge"><ItemIcon id="thermal" size={14} />+{greaseBonus}%</span>{/if}
           <span class="thermo"><i style:transform="scaleY({thermo})" class:hot={thermo > 0.7}></i></span>
         </div>
       {:else if stage === 'cooled'}
@@ -822,7 +827,7 @@
         <button class="slot" class:filled={useThermal} class:off={!thermalOk && !useThermal} onclick={() => (useThermal ? null : slotTap('thermal'))} aria-label={useThermal ? `확률 아이템: 그리스 ${needThermal}개 사용` : '확률 아이템 넣기'}>
           <span class="t-micro sub slab">확률</span>
           {#if useThermal}
-            <span class="row sin"><ItemIcon id="thermal" size={20} /><span class="t-caption">그리스 {needThermal}개 · 남음 {have.thermal - needThermal}</span></span>
+            <span class="row sin"><ItemIcon id="thermal" size={20} /><span class="t-caption">그리스 {needThermal}개{busy ? '' : ` · 남음 ${Math.max(0, have.thermal - needThermal)}`}</span></span>
             <span class="x" role="button" tabindex="0" aria-label="그리스 빼기" onclick={(e) => takeOut('thermal', e)} onkeydown={(e) => e.key === 'Enter' && takeOut('thermal', e)}>✕</span>
           {:else}
             <span class="row sin ghosticon"><ItemIcon id="thermal" size={20} /><span class="t-caption">+ 서멀 그리스</span></span>
@@ -833,7 +838,7 @@
           {#if !coolerAllowed}
             <span class="row sin ghosticon off2"><ItemIcon id="cooler" size={20} /><span class="t-caption sub">+{COOLER_MIN}부터</span></span>
           {:else if useCooler}
-            <span class="row sin"><ItemIcon id="cooler" size={20} /><span class="t-caption">쿨러 · 남음 {have.cooler - 1}</span></span>
+            <span class="row sin"><ItemIcon id="cooler" size={20} /><span class="t-caption">쿨러{busy ? '' : ` · 남음 ${Math.max(0, have.cooler - 1)}`}</span></span>
             <span class="x" role="button" tabindex="0" aria-label="쿨러 빼기" onclick={(e) => takeOut('cooler', e)} onkeydown={(e) => e.key === 'Enter' && takeOut('cooler', e)}>✕</span>
           {:else}
             <span class="row sin ghosticon"><ItemIcon id="cooler" size={20} /><span class="t-caption">+ 쿨러</span></span>
@@ -1282,6 +1287,12 @@
     position: relative;
     z-index: 47;
   }
+  /* 클럭·온도계·그리스 배지도 어둠 위로 */
+  .ws.cine .oc {
+    position: relative;
+    z-index: 47;
+    color: #fff;
+  }
   .cardwrap {
     isolation: isolate;
   }
@@ -1628,19 +1639,73 @@
     background: var(--bg);
   }
   /* ③ 무대 보조: 그리스 막 · 쿨러 팬 · 대기 안내 */
+  /* 그리스 바르기: 카드 가운데 칩 위로 하늘색 반투명 막이 250ms 동안 퍼진 뒤, 긴장 내내 은은하게 빛이 흐른다 */
   .grease {
     position: absolute;
-    inset: -6px;
-    border-radius: 16px;
+    left: 50%;
+    top: 50%;
+    width: 150px;
+    height: 84px;
+    margin: -42px 0 0 -75px;
     pointer-events: none;
-    background: linear-gradient(115deg, transparent 20%, color-mix(in srgb, var(--i-thermal) 40%, transparent) 45%, transparent 70%);
-    background-size: 250% 100%;
-    mix-blend-mode: screen;
-    animation: film 1.4s linear infinite;
+    z-index: 2;
+  }
+  .grease .film {
+    position: absolute;
+    inset: 0;
+    border-radius: 42% / 50%;
+    background: radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--i-thermal) 60%, transparent) 0, color-mix(in srgb, var(--i-thermal) 38%, transparent) 55%, transparent 72%);
+    box-shadow: 0 0 18px 2px color-mix(in srgb, var(--i-thermal) 35%, transparent);
+    animation: spread 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .grease .shine {
+    position: absolute;
+    inset: 0;
+    border-radius: 42% / 50%;
+    overflow: hidden;
+    background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%);
+    background-size: 260% 100%;
+    animation: film 1.2s linear 0.25s infinite;
+    opacity: 0.8;
+  }
+  @keyframes spread {
+    from {
+      transform: scale(0.15);
+      opacity: 0;
+    }
+    60% {
+      opacity: 1;
+    }
+    to {
+      transform: scale(1);
+      opacity: 1;
+    }
   }
   @keyframes film {
-    from { background-position: 120% 0; }
-    to { background-position: -120% 0; }
+    from { background-position: 130% 0; }
+    to { background-position: -130% 0; }
+  }
+  .gbadge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 8px 1px 6px;
+    border-radius: 999px;
+    font-size: 13px;
+    line-height: 20px;
+    color: #fff;
+    background: var(--i-thermal);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--i-thermal) 60%, transparent);
+    animation: floatUp 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .gbadge :global(svg g) {
+    stroke: #fff;
+  }
+  @keyframes floatUp {
+    from {
+      transform: translateY(10px) scale(0.6);
+      opacity: 0;
+    }
   }
   .fanbadge,
   .fanbreak {
@@ -1848,6 +1913,6 @@
     to { transform: translate(var(--x1), var(--y1)) scale(0.5); opacity: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .grease, .waitbar i, .scrapfly, .fanbreak { animation: none; }
+    .grease .film, .grease .shine, .gbadge, .waitbar i, .scrapfly, .fanbreak { animation: none; }
   }
 </style>
