@@ -194,7 +194,7 @@ on('user.balance', (d) => {
     }
     return;
   }
-  app.bal = { gold: d.gold, goldRes: d.goldRes, cards: d.cards, cardsRes: d.cardsRes, total: d.total, items: d.items };
+  app.bal = { gold: d.gold, goldRes: d.goldRes, cards: d.cards, cardsRes: d.cardsRes, total: d.total, items: d.items, test: d.test ?? null };
 });
 on('user.power', (d) => {
   app.power = { ...d, at: Date.now() };

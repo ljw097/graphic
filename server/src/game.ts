@@ -11,6 +11,9 @@ import {
   pushActivity,
   addCost,
   resetCostIfEmpty,
+  TEST_GOLD,
+  TEST_GOLD_FLOOR,
+  type TestFlags,
 } from './accounts.ts';
 import { Ledger, Tx } from './ledger.ts';
 import { Exchange, type Trade, type ExchangeHost } from './market/exchange.ts';
@@ -358,16 +361,16 @@ export class Game extends EventEmitter implements ExchangeHost {
     const ph = this.phase();
     if (acc.kind === 'human' ? ph !== 'open' : ph !== 'open' && ph !== 'lobby' && ph !== 'presim')
       throw new GameError('PHASE_CLOSED', ph === 'lobby' ? '개장 후에 조립할 수 있어요' : '지금은 조립할 수 없어요', 423);
-    if (acc.kind === 'human') this.macroCheck(acc, meta?.holdMs);
+    if (acc.kind === 'human' && !acc.test?.power) this.macroCheck(acc, meta?.holdMs);
     const now = clock.now();
-    if (!usePower(acc, now)) throw new GameError('POWER_EMPTY', '전력이 모자라요', 400, powerNow(acc, now));
+    if (!acc.test?.power && !usePower(acc, now)) throw new GameError('POWER_EMPTY', '전력이 모자라요', 400, powerNow(acc, now));
     const tx = new Tx().move(this.system, 'C0', acc, 'C0', 1);
     this.ledger.commit('assemble', acc.id, tx);
     addCost(acc, 0, 1, 0);
     acc.stats.assembled++;
     pushActivity(acc, { at: now, type: 'assemble', text: '+0 카드 1장을 조립했어요' });
     this.emitBalance(acc);
-    return { power: powerNow(acc, now), cards: acc.cards[0] };
+    return { power: acc.test?.power ? { power: POWER_MAX, nextMs: 0 } : powerNow(acc, now), cards: acc.cards[0] };
   }
 
   private macroCheck(acc: Account, holdMs?: number) {
@@ -426,6 +429,7 @@ export class Game extends EventEmitter implements ExchangeHost {
     if (!Number.isInteger(level) || level < 0 || level > MAX_LEVEL) throw new GameError('BAD_LEVEL', '단계가 올바르지 않아요');
     if (level === MAX_LEVEL) throw new GameError('MAX_LEVEL', '최대 단계예요');
     if (acc.cards[level] < 1) throw new GameError('INSUFFICIENT_CARDS', `+${level} 카드가 없어요`);
+    this.testTopUp(acc);
     const cost = ENHANCE_COST[level];
     if (acc.gold < cost) throw new GameError('INSUFFICIENT_GOLD', '골드가 부족해요', 400, { need: cost });
     // 아이템: 확인을 모두 마친 뒤에만 강화 번호를 쓴다 (거부되면 아이템도 그대로)
@@ -455,7 +459,8 @@ export class Game extends EventEmitter implements ExchangeHost {
       }
     }
     const roll = rollValue(this.seed, acc.id, nonce);
-    const pApplied = appliedP(level, useThermal);
+    // 테스트 계정(확률 100%)은 기록에도 적용 확률 1로 남겨, /verify 다시 계산과 어긋나지 않게 한다
+    const pApplied = acc.test?.sure ? 1 : appliedP(level, useThermal);
     const ok = roll < pApplied;
     const cooled = !ok && useCooler;
     const scrap = !ok && !cooled ? scrapDrop(level) : 0;
@@ -537,6 +542,39 @@ export class Game extends EventEmitter implements ExchangeHost {
     return log;
   }
 
+  // ───────────────────────── 테스트 계정 ─────────────────────────
+
+  /** 테스트 계정 켜기·끄기. 켜면 바로 채운다 */
+  setTest(acc: Account, flags: Omit<TestFlags, 'at' | 'by'> | null, by: string) {
+    acc.test = flags ? { ...flags, by, at: clock.now() } : null;
+    if (acc.test) this.testTopUp(acc);
+    this.computeRankings(clock.now());
+    this.emitBalance(acc);
+  }
+
+  /** 골드·아이템을 시스템 계정에서 채운다 (장부 사유 test_faucet, 통계·순위에는 안 셈) */
+  testTopUp(acc: Account) {
+    const t = acc.test;
+    if (!t || acc.kind !== 'human') return;
+    const tx = new Tx();
+    let n = 0;
+    if (t.gold && acc.gold < TEST_GOLD_FLOOR) {
+      tx.move(this.system, 'G', acc, 'G', TEST_GOLD - acc.gold);
+      n++;
+    }
+    if (t.items) {
+      const want = { thermal: this.itemDefs.thermal.holdLimit || 15, cooler: this.itemDefs.cooler.holdLimit || 2 };
+      for (const id of ['thermal', 'cooler'] as const)
+        if (acc.items[id] < want[id]) {
+          tx.move(this.system, 'I:' + id, acc, 'I:' + id, want[id] - acc.items[id]);
+          n++;
+        }
+    }
+    if (!n) return;
+    this.ledger.commit('test_faucet', acc.id, tx);
+    this.emitBalance(acc);
+  }
+
   // ───────────────────────── 아이템 ─────────────────────────
 
   private itemBucket(now: number) {
@@ -569,6 +607,7 @@ export class Game extends EventEmitter implements ExchangeHost {
 
   buyItem(acc: Account, id: ItemId, qty: number) {
     this.canAct(acc);
+    if (acc.test) this.testTopUp(acc);
     const ph = this.phase();
     if (acc.kind === 'human' ? ph !== 'open' && ph !== 'lobby' : ph === 'closing' || ph === 'closed')
       throw new GameError('PHASE_CLOSED', '지금은 상점이 닫혀 있어요', 423);
@@ -667,6 +706,7 @@ export class Game extends EventEmitter implements ExchangeHost {
     req: { level: number; side: Side; type: 'market' | 'limit'; qty: number; price?: number; tif?: Tif; clientKey?: string },
   ): Order {
     this.canAct(acc);
+    if (acc.test) this.testTopUp(acc);
     const ph = this.phase();
     const now = clock.now();
     if (ph === 'closed' || (ph === 'presim' && acc.kind === 'human'))
@@ -850,7 +890,7 @@ export class Game extends EventEmitter implements ExchangeHost {
     resetCostIfEmpty(seller, t.level);
     buyer.stats.trades++;
     seller.stats.trades++;
-    if (seller.kind === 'human' && !clock.simulating) {
+    if (seller.kind === 'human' && !seller.test && !clock.simulating) {
       seller.stats.sellQty += t.qty;
       seller.stats.sellLevelSum += t.qty * t.level;
       this.sellByLevel[t.level] += t.qty;
@@ -953,7 +993,7 @@ export class Game extends EventEmitter implements ExchangeHost {
   computeRankings(now: number) {
     const list: Account[] = [];
     for (const acc of this.accounts.values()) {
-      if (acc.kind === 'system' || acc.status === 'suspended' || STAFF.has(acc.role)) continue;
+      if (acc.kind === 'system' || acc.status === 'suspended' || STAFF.has(acc.role) || acc.test) continue;
       if (acc.kind === 'agent' && acc.status === 'retired') continue;
       const total = this.totalOf(acc);
       if (total !== acc.total) {
@@ -1116,7 +1156,7 @@ export class Game extends EventEmitter implements ExchangeHost {
     s.t.push(now);
     const n = s.t.length;
     for (const a of this.accounts.values()) {
-      if (a.kind !== 'human' || !this.isPlayer(a)) continue;
+      if (a.kind !== 'human' || !this.isPlayer(a) || a.test) continue;
       const arr = (s.byAcc[a.id] ??= []);
       while (arr.length < n - 1) arr.push(arr.length ? arr[arr.length - 1] : a.total);
       arr.push(this.totalOf(a));
@@ -1173,6 +1213,7 @@ export class Game extends EventEmitter implements ExchangeHost {
       if (!clock.simulating && now - this.lastSuspendSweep >= 5000) {
         this.lastSuspendSweep = now;
         for (const a of this.accounts.values()) {
+          if (a.test) this.testTopUp(a);
           if (a.kind === 'human' && a.status === 'suspended' && a.suspendUntil && a.suspendUntil <= Date.now()) {
             a.status = 'active';
             a.suspendUntil = 0;
@@ -1277,11 +1318,12 @@ export class Game extends EventEmitter implements ExchangeHost {
   /** 총 골드 통화량 (사람+AI) */
   moneySupply() {
     let g = 0;
-    for (const a of this.accounts.values()) if (a.kind !== 'system') g += a.gold + a.goldRes;
+    for (const a of this.accounts.values()) if (a.kind !== 'system' && !a.test) g += a.gold + a.goldRes;
     return g;
   }
 
   powerOf(acc: Account) {
+    if (acc.test?.power) return { power: POWER_MAX, nextMs: 0, max: POWER_MAX, regenMs: POWER_REGEN_MS };
     return { ...powerNow(acc, clock.now()), max: POWER_MAX, regenMs: POWER_REGEN_MS };
   }
 }

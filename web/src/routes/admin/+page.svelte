@@ -557,6 +557,10 @@
     font-size: 12px;
     background: var(--line);
   }
+  .adm :global(.badge.test) {
+    background: #7048e8;
+    color: #fff;
+  }
   .adm :global(.badge.bad) {
     background: var(--danger);
     color: #fff;

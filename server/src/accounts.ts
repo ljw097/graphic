@@ -10,6 +10,17 @@ export interface Activity {
   text: string;
 }
 
+export interface TestFlags {
+  gold: boolean;
+  sure: boolean;
+  power: boolean;
+  items: boolean;
+  by: string;
+  at: number;
+}
+export const TEST_GOLD = 10_000_000;
+export const TEST_GOLD_FLOOR = 5_000_000;
+
 export interface Account {
   id: number;
   kind: Kind;
@@ -24,6 +35,11 @@ export interface Account {
   suspendUntil?: number;
   /** 아이템 보유량 (계정에 묶임, 거래 불가, 총자산에 안 들어감) */
   items: { thermal: number; cooler: number; scrap: number };
+  /**
+   * 테스트 계정 (운영자가 켬). 순위·송출·통계에서 빠지고, 켠 기능만 쓴다.
+   * gold: 골드가 줄면 자동으로 채움 · sure: 강화 확률 100% · power: 전력 무제한(조립 확인 생략) · items: 그리스·쿨러 자동 채움
+   */
+  test?: TestFlags | null;
   /** 이벤트 전체 상점 구매량 */
   itemBought: { thermal: number };
   /** 가장 최근 정각 상자 */

@@ -15,6 +15,8 @@
     onconfirm,
     oncancel,
     children,
+    icon,
+    actions,
   }: {
     open?: boolean;
     title: string;
@@ -23,9 +25,13 @@
     cancelText?: string;
     confirmKind?: 'accent' | 'up' | 'down' | 'danger' | 'surface';
     busy?: boolean;
-    onconfirm: () => void;
+    onconfirm?: () => void;
     oncancel?: () => void;
     children: Snippet;
+    /** 제목 앞 아이콘 (없으면 ! · i 동그라미) */
+    icon?: Snippet;
+    /** 아래 버튼 줄을 직접 그릴 때 (선택 창 등) */
+    actions?: Snippet;
   } = $props();
 
   let box: HTMLDivElement | undefined = $state();
@@ -41,7 +47,7 @@
     if (!open) return;
     prevFocus = document.activeElement;
     // 실수로 확인되지 않게 '그만두기'에 먼저 초점을 둔다
-    queueMicrotask(() => box?.querySelector<HTMLButtonElement>('.actions .cancel button')?.focus());
+    queueMicrotask(() => (box?.querySelector<HTMLButtonElement>('.actions .cancel button') ?? box?.querySelector<HTMLButtonElement>('.actions button:not([disabled])'))?.focus());
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -73,14 +79,18 @@
   <div class="wrap" role="presentation">
     <div class="modal {tone}" bind:this={box} role="alertdialog" aria-modal="true" aria-labelledby="modal-title" transition:scale={{ duration: 160, start: 0.94 }}>
       <div class="head">
-        <span class="icon" aria-hidden="true">{tone === 'info' ? 'i' : '!'}</span>
+        {#if icon}<span class="cicon" aria-hidden="true">{@render icon()}</span>{:else}<span class="icon" aria-hidden="true">{tone === 'info' ? 'i' : '!'}</span>{/if}
         <h2 id="modal-title" class="t-headline">{title}</h2>
       </div>
       <div class="body t-body">{@render children()}</div>
-      <div class="actions">
-        <span class="cancel"><Button ghost onclick={cancel} disabled={busy}>{cancelText}</Button></span>
-        <Button kind={confirmKind} {busy} onclick={onconfirm}>{confirmText}</Button>
-      </div>
+      {#if actions}
+        <div class="actions custom">{@render actions()}</div>
+      {:else}
+        <div class="actions">
+          <span class="cancel"><Button ghost onclick={cancel} disabled={busy}>{cancelText}</Button></span>
+          <Button kind={confirmKind} {busy} onclick={() => onconfirm?.()}>{confirmText}</Button>
+        </div>
+      {/if}
     </div>
   </div>
 {/if}
@@ -149,6 +159,15 @@
     grid-template-columns: 1fr 1.4fr;
     gap: 8px;
     margin-top: 18px;
+  }
+  .actions.custom {
+    display: flex;
+    flex-direction: column;
+  }
+  .cicon {
+    flex: none;
+    display: grid;
+    place-items: center;
   }
   .actions > :global(*),
   .cancel :global(button) {

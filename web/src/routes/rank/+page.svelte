@@ -150,7 +150,9 @@
   </button>
 {/snippet}
 
-{#if me && !myVisible}
+{#if app.bal?.test}
+  <div class="mine testnote t-caption">테스트 계정은 순위에서 빠져요</div>
+{:else if me && !myVisible}
   <button class="mine" onclick={scrollToMe}>
     <span class="rk num">{me.rank}</span>
     <span class="nm">나 · {app.me?.nickname}</span>
@@ -339,5 +341,10 @@
   .switch {
     flex: none;
     white-space: nowrap;
+  }
+  .mine.testnote {
+    display: block;
+    text-align: center;
+    color: var(--text-sub);
   }
 </style>

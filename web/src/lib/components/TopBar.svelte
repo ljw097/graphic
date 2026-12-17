@@ -39,6 +39,7 @@
     <span>{clock.text}</span>
     {#if !app.connected}<span class="offline" title="연결이 끊겼어요"><Icon name="offline" size={14} /></span>{/if}
   </div>
+  {#if app.bal?.test}<span class="testchip" title="테스트 계정: 순위에서 빠져요">테스트</span>{/if}
   <button class="gold num {tint}" onclick={() => goto('/')} aria-label="보유 골드, 홈으로">
     <Counter value={app.bal?.gold ?? 0} /> G
     {#if app.goldDelta}
@@ -133,5 +134,15 @@
       transform: translateY(-22px);
       opacity: 0;
     }
+  }
+  .testchip {
+    margin-left: auto;
+    margin-right: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+    background: #7048e8;
   }
 </style>

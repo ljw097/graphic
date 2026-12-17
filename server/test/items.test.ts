@@ -252,3 +252,39 @@ test('운영자 역할: 첫 계정은 토큰으로 만들고, 그 뒤 토큰은 
   assert.equal(again.audit.length, app.admin!.audit.length);
   assert.equal(again.verifyChain().ok, true);
 });
+
+test('테스트 계정: 골드·아이템 자동 채움, 강화 확률 100%, 전력 무제한, 순위·통화량에서 빠짐', () => {
+  const { g } = openGame();
+  const t = g.signupHuman('테스터', 'h', 's');
+  const p = g.signupHuman('일반', 'h', 's');
+  const money0 = g.moneySupply();
+  g.setTest(t, { gold: true, sure: true, power: true, items: true }, '책임1');
+  assert.equal(t.gold, 10_000_000);
+  assert.equal(t.items.thermal, 15);
+  assert.equal(t.items.cooler, 2);
+  assert.equal(g.moneySupply(), money0 - 10_000, '테스트 계정 골드는 통화량에 안 셈');
+  // 확률 100%: 무조건 실패할 번호로 맞춰도 성공, 기록의 적용 확률은 1
+  giveCard(g, t.id, 18);
+  aimNonce(g, t.id, (r) => r > 0.99);
+  const log = g.enhance(t, 18);
+  assert.equal(log.result, 'success');
+  assert.equal(log.pApplied, 1);
+  assert.ok(log.roll < log.pApplied, '/verify 다시 계산과 일치');
+  // 전력 무제한: 꾹 누르기 확인 없이 계속 조립
+  for (let i = 0; i < 25; i++) g.assemble(t);
+  assert.equal(g.powerOf(t).power, 10);
+  // 골드가 줄어도 다음 동작 전에 다시 채움
+  g.adjust(t, { kind: 'gold' }, -(t.gold - 1_000), 'spend');
+  assert.equal(t.gold, 1_000);
+  g.enhance(t, 0);
+  assert.equal(t.gold, 10_000_000 - ENHANCE_COST[0], '강화 직전 다시 채움');
+  g.computeRankings(Date.now());
+  assert.ok(!g.rankHuman.some((e) => e.id === t.id), '순위에서 빠짐');
+  assert.ok(g.rankHuman.some((e) => e.id === p.id));
+  assert.deepEqual(g.checkIntegrity(), [], '장부 합은 그대로 맞음');
+  // 끄면 원래대로 (채운 골드는 남지만 더 채우지 않고, 확률·전력은 정상)
+  g.setTest(t, null, '책임1');
+  assert.equal(t.test, null);
+  g.computeRankings(Date.now());
+  assert.ok(g.rankHuman.some((e) => e.id === t.id));
+});

@@ -70,8 +70,9 @@
     if (useThermal && !thermalOk) useThermal = false;
     if (useCooler && (have.cooler < 1 || !coolerAllowed)) useCooler = false;
   });
-  const pBase = $derived(P(selected));
-  const pNow = $derived(appliedP(pBase, useThermal));
+  // 테스트 계정(확률 100%)은 서버도 1로 판정한다
+  const pBase = $derived(app.bal?.test?.sure ? 1 : P(selected));
+  const pNow = $derived(app.bal?.test?.sure ? 1 : appliedP(pBase, useThermal));
   function slotTap(kind: 'thermal' | 'cooler') {
     if (busy) return;
     if (kind === 'cooler' && !coolerAllowed) {
@@ -808,7 +809,9 @@
                 {#if useThermal}<span class="plus">{pNow > pBase ? `+${Math.round((pNow - pBase) * 100)}%` : '최대'}</span>{/if}
               </span>
             </div>
-            {#if useCooler}
+            {#if app.bal?.test?.sure}
+              <div class="t-caption failnote testsure">테스트 계정 · 항상 성공해요</div>
+            {:else if useCooler}
               <div class="t-caption failnote cool">실패하면 +{selected - 1}로 내려가요</div>
             {:else}
               <div class="t-caption failnote danger">실패하면 카드가 타버려요{scrapDrop(selected) ? ` · 조각 ${scrapDrop(selected)}개` : ''}</div>
@@ -933,39 +936,47 @@
   {/key}
 {/if}
 
-<Sheet open={itemSheet !== null} title="아이템 고르기" onclose={() => (itemSheet = null)}>
-  {#if itemSheet}
-    {@const id = itemSheet}
-    {@const n = have[id]}
-    {@const need = id === 'thermal' ? needThermal : 1}
-    <div class="stack">
-      <div class="row pickitem">
-        <ItemIcon {id} size={36} />
-        <div>
-          <div class="t-headline">{ITEM_NAMES[id]} <span class="t-caption sub">가진 수 {n}개</span></div>
-          <div class="t-caption sub">{id === 'thermal' ? `이번 강화 성공 확률 +5%p (최대 95%) · +${selected}에서는 ${need}개를 써요` : '실패해도 타지 않고 한 단계 내려가요 · 1개를 써요'}</div>
-        </div>
-      </div>
-      {#if id === 'thermal' && appliedP(pBase, true) <= pBase}
-        <div class="t-caption sub">이미 최대 확률({Math.round(pBase * 100)}%)이라 넣어도 효과가 없어요</div>
-      {:else if n >= need}
-        <Button onclick={() => putIn(id)}>넣기 · {ITEM_SHORT[id]} {need}개</Button>
+<!-- 그리스 바르기 · 쿨러 달기: 가운데 창 -->
+{#if itemSheet}
+  {@const id = itemSheet}
+  {@const n = have[id]}
+  {@const need = id === 'thermal' ? needThermal : 1}
+  {@const maxed = id === 'thermal' && appliedP(pBase, true) <= pBase}
+  <Modal open={true} tone="info" title={id === 'thermal' ? '서멀 그리스 바르기' : '쿨러 달기'} oncancel={() => (itemSheet = null)}>
+    {#snippet icon()}<span class="micon" class:cool={id === 'cooler'}><ItemIcon {id} size={26} /></span>{/snippet}
+    <div class="iteminfo">
+      <div class="between"><span class="sub">가진 수</span>{#key n}<b class="num bump">{n}개</b>{/key}</div>
+      <div class="between"><span class="sub">이번에 쓰는 수</span><b class="num">{need}개</b></div>
+      {#if id === 'thermal'}
+        <div class="between"><span class="sub">+{selected} 성공 확률</span><b class="num">{#if maxed}{Math.round(pBase * 100)}%{:else}{Math.round(pBase * 100)}% → <span style:color="var(--i-thermal)">{Math.round(appliedP(pBase, true) * 100)}%</span>{/if}</b></div>
       {:else}
-        <div class="t-caption sub">{n ? `${need - n}개가 모자라요` : '가진 게 없어요'}</div>
+        <div class="between"><span class="sub">실패하면</span><b>타지 않고 +{selected - 1}로</b></div>
       {/if}
-      <div class="card surface craftbox">
-        <div class="between craftline">
-          <span class="row sin"><ItemIcon id="scrap" size={20} />{#key crafted}<span class="num t-caption" class:bump={crafted > 0}>가진 조각 {have.scrap}개 · {CRAFT_COST[id]}개 필요</span>{/key}</span>
-          <Button small ghost busy={crafting} disabled={!open || have.scrap < CRAFT_COST[id]} onclick={() => craftHere(id)}>
-            {have.scrap < CRAFT_COST[id] ? `조각 ${CRAFT_COST[id] - have.scrap}개 부족` : `조각 ${CRAFT_COST[id]}개로 만들기`}
-          </Button>
-        </div>
-        <div class="t-micro sub">{open ? '부품 조각은 희귀(+10) 이상 카드가 탈 때와 정각 상자에서 나와요' : '개장 중에만 만들 수 있어요'}</div>
-      </div>
-      {#if n < need}<Button ghost onclick={() => goto('/vault?tab=items')}>보관함에서 사기</Button>{/if}
     </div>
-  {/if}
-</Sheet>
+    {#if maxed}
+      <div class="t-caption sub">{app.bal?.test?.sure ? '테스트 계정은 항상 성공해서 바를 필요가 없어요' : `이미 최대 확률(${Math.round(pBase * 100)}%)이라 발라도 효과가 없어요`}</div>
+    {:else if n < need}
+      <div class="t-caption danger">{n ? `${need - n}개가 모자라요` : '가진 게 없어요'}</div>
+    {/if}
+    <div class="card surface craftbox">
+      <div class="between craftline">
+        <span class="row sin"><ItemIcon id="scrap" size={20} />{#key crafted}<span class="num t-caption" class:bump={crafted > 0}>가진 조각 {have.scrap}개 · {CRAFT_COST[id]}개 필요</span>{/key}</span>
+        <Button small ghost busy={crafting} disabled={!open || have.scrap < CRAFT_COST[id]} onclick={() => craftHere(id)}>
+          {have.scrap < CRAFT_COST[id] ? `${CRAFT_COST[id] - have.scrap}개 부족` : '만들기'}
+        </Button>
+      </div>
+      <div class="t-micro sub">{open ? '부품 조각은 희귀(+10) 이상 카드가 탈 때와 정각 상자에서 나와요' : '개장 중에만 만들 수 있어요'}</div>
+    </div>
+    {#snippet actions()}
+      {#if !maxed && n >= need}
+        <Button onclick={() => putIn(id)}>{id === 'thermal' ? `바르기 · 그리스 ${need}개` : '달기 · 쿨러 1개'}</Button>
+      {:else if n < need}
+        <Button ghost onclick={() => goto('/vault?tab=items')}>보관함에서 {id === 'thermal' ? '사기' : '보기'}</Button>
+      {/if}
+      <Button ghost onclick={() => (itemSheet = null)}>닫기</Button>
+    {/snippet}
+  </Modal>
+{/if}
 
 <Sheet open={captchaQ !== null} title="사람인지 확인할게요" onclose={() => (captchaQ = null)}>
   <div class="stack">
@@ -987,7 +998,7 @@
 >
   <div class="ask-odds">
     <div><span class="sub t-caption">성공 확률</span><b class="t-title num {oddsTone(pNow)}">{Math.round(pNow * 100)}%</b>{#if useThermal}<span class="t-micro sub">그리스 {needThermal}개로 +{Math.round((pNow - pBase) * 100)}%p</span>{/if}</div>
-    <div><span class="sub t-caption">실패하면</span>{#if useCooler}<b class="t-headline cool">+{askLevel - 1}로 내려가요</b>{:else}<b class="t-headline danger">카드가 타버려요</b>{/if}</div>
+    <div><span class="sub t-caption">실패하면</span>{#if app.bal?.test?.sure}<b class="t-headline testsure">테스트 계정 · 항상 성공</b>{:else if useCooler}<b class="t-headline cool">+{askLevel - 1}로 내려가요</b>{:else}<b class="t-headline danger">카드가 타버려요</b>{/if}</div>
   </div>
   <div class="card surface ask-sum">
     <div class="between"><span class="sub">잃을 수 있는 가치</span><b class="num danger">약 {gold(useCooler ? Math.max(0, (app.tickers[askLevel]?.valuation ?? 0) - (app.tickers[askLevel - 1]?.valuation ?? 0)) : (app.tickers[askLevel]?.valuation ?? 0))}</b></div>
@@ -1742,6 +1753,11 @@
   .cool {
     color: color-mix(in srgb, var(--i-cooler) 75%, var(--text));
   }
+  .failnote.testsure,
+  .testsure {
+    color: #7048e8;
+    font-weight: 600;
+  }
   .failnote.danger {
     color: var(--danger);
   }
@@ -1858,6 +1874,22 @@
   .pickitem {
     gap: 12px;
     align-items: flex-start;
+  }
+  .micon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--i-thermal) 14%, transparent);
+  }
+  .micon.cool {
+    background: color-mix(in srgb, var(--i-cooler) 14%, transparent);
+  }
+  .iteminfo {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
   .craftbox {
     display: flex;

@@ -60,6 +60,14 @@ export interface Balance {
   cardsRes: number[];
   total: number;
   items?: Items;
+  /** 테스트 계정 기능 (운영자가 켬) */
+  test?: TestFlags | null;
+}
+export interface TestFlags {
+  gold: boolean;
+  sure: boolean;
+  power: boolean;
+  items: boolean;
 }
 
 export interface BoxInfo {
@@ -148,7 +156,7 @@ export async function loadEvent() {
 export async function loadSummary() {
   const s = await api('/me/summary');
   app.summary = s;
-  app.bal = { gold: s.gold, goldRes: s.goldRes, cards: s.cards, cardsRes: s.cardsRes, total: s.total, items: s.items };
+  app.bal = { gold: s.gold, goldRes: s.goldRes, cards: s.cards, cardsRes: s.cardsRes, total: s.total, items: s.items, test: s.test ?? null };
   app.power = { ...s.power, at: Date.now() };
   app.pendingOrders = s.pendingOrders;
   if (s.rank) app.rank = s.rank;

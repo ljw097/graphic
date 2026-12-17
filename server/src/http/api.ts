@@ -149,7 +149,8 @@ export function buildApi(app: App) {
     cardsRes: acc.cardsRes,
     total: game.totalOf(acc),
     items: { ...acc.items },
-    power: { ...powerNow(acc, clock.now()), max: 10 },
+    power: { ...game.powerOf(acc), max: 10 },
+    test: acc.test ? { gold: acc.test.gold, sure: acc.test.sure, power: acc.test.power, items: acc.test.items } : null,
   });
   /** 총자산을 같은 기준(평가가)으로 나눈 세 값. 합 = total */
   const breakdown = (acc: Account) => {
@@ -321,7 +322,7 @@ export function buildApi(app: App) {
   // ───────────── 내 정보 ─────────────
   r.get(pre + '/me', (req) => {
     const acc = me(req);
-    return { id: acc.id, nickname: acc.nickname, role: acc.role, status: acc.status, createdAt: acc.createdAt, suspendReason: acc.suspendReason, suspendedAt: acc.suspendedAt };
+    return { id: acc.id, nickname: acc.nickname, role: acc.role, status: acc.status, createdAt: acc.createdAt, suspendReason: acc.suspendReason, suspendedAt: acc.suspendedAt, test: acc.test ? { gold: acc.test.gold, sure: acc.test.sure, power: acc.test.power, items: acc.test.items } : null };
   });
 
   r.get(pre + '/me/summary', (req) => {
@@ -1050,6 +1051,7 @@ function buildAdmin(app: App, r: Router) {
       lastSeen: a.lastSeen,
       alert: alerted.has(a.id),
       suspendedAt: a.suspendedAt,
+      test: !!a.test,
     }));
     rows.sort((x, y) =>
       sort === 'status' ? x.status.localeCompare(y.status) || y.total - x.total : sort === 'created' ? y.createdAt - x.createdAt : sort === 'seen' ? y.lastSeen - x.lastSeen : y.total - x.total,
@@ -1150,6 +1152,22 @@ function buildAdmin(app: App, r: Router) {
     sanction(target, '강제 로그아웃', reasonOf(req.body, false), a.name);
     audit(req, a, 'force-logout', { id: target.id, nickname: target.nickname });
     return { ok: true, liveConnections: live };
+  });
+  // 테스트 계정: 무한 골드 · 강화 확률 100% · 전력 무제한 · 아이템 자동 채움 (책임자)
+  r.post(pre + '/accounts/:id/test', (req) => {
+    const a = who(req, 'chief');
+    const target = acc(req.params.id);
+    if (target.kind !== 'human') throw new GameError('BAD_REQUEST', '사람 계정만 테스트 계정으로 바꿀 수 있어요');
+    const b = req.body ?? {};
+    const before = target.test ? { ...target.test } : null;
+    const on = b.on === true;
+    const flags = on ? { gold: b.gold !== false, sure: b.sure !== false, power: b.power !== false, items: b.items !== false } : null;
+    if (flags && !flags.gold && !flags.sure && !flags.power && !flags.items) throw new GameError('BAD_REQUEST', '켤 기능을 하나 이상 골라 주세요');
+    const reason = reasonOf(b, false);
+    game.setTest(target, flags, a.name);
+    sanction(target, on ? `테스트 계정 (${[flags!.gold && '무한 골드', flags!.sure && '확률 100%', flags!.power && '전력 무제한', flags!.items && '아이템'].filter(Boolean).join(', ')})` : '테스트 계정 해제', reason, a.name);
+    audit(req, a, on ? 'test-on' : 'test-off', { id: target.id, nickname: target.nickname }, { reason, before, after: target.test ?? null });
+    return { ok: true, test: target.test ?? null };
   });
   r.get(pre + '/sanctions', (req) => {
     who(req, 'staff');

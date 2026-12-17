@@ -208,8 +208,9 @@ export function attachWs(server: http.Server, app: App) {
         cardsRes: acc.cardsRes,
         total: game.totalOf(acc),
         items: { ...acc.items },
+        test: acc.test ? { gold: acc.test.gold, sure: acc.test.sure, power: acc.test.power, items: acc.test.items } : null,
       });
-      toAccount(id, 'user.power', { ...powerNow(acc, clock.now()), max: 10 });
+      toAccount(id, 'user.power', { ...game.powerOf(acc), max: 10 });
     }
     balanceDirty.clear();
   }, 100);

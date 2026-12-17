@@ -113,6 +113,36 @@
       loadList();
     }
   }
+  // 테스트 계정 (책임자)
+  let tf = $state({ gold: true, sure: true, power: true, items: true });
+  $effect(() => {
+    if (det?.test) tf = { gold: det.test.gold, sure: det.test.sure, power: det.test.power, items: det.test.items };
+  });
+  const TF_NAMES: [keyof typeof tf, string][] = [
+    ['gold', '무한 골드'],
+    ['sure', '강화 확률 100%'],
+    ['power', '전력 무제한'],
+    ['items', '그리스·쿨러 자동 채움'],
+  ];
+  async function setTest(on: boolean) {
+    const names = TF_NAMES.filter(([k]) => tf[k]).map(([, n]) => n).join(', ');
+    const r = await ask(
+      on
+        ? {
+            title: `${det.nickname} 님을 테스트 계정으로${det.test ? ' (기능 바꾸기)' : ''}`,
+            effect: `${names} · 순위·송출 화면·통화량에서 빠지고, 화면 위에 '테스트' 표시가 붙어요. 거래는 실제 시장에서 그대로 체결돼요`,
+            reason: 'optional',
+            danger: true,
+            phrase: det.test ? undefined : '테스트 계정',
+            confirmText: '켜기',
+          }
+        : { title: `${det.nickname} 님 테스트 계정 끄기`, effect: '확률·전력은 정상으로 돌아오고 순위에 다시 들어가요. 이미 채운 골드·아이템은 그대로 남아요', reason: 'optional' },
+    );
+    if (!r.ok) return;
+    await run(on ? '테스트 계정 켜기' : '테스트 계정 끄기', () => admin(`/accounts/${det.id}/test`, { method: 'POST', body: on ? { on: true, ...tf, reason: r.reason } : { on: false, reason: r.reason } }));
+    loadDet();
+    loadList();
+  }
   const TABS: [typeof tab, string][] = [
     ['assets', '자산'],
     ['orders', '주문'],
@@ -144,7 +174,7 @@
         <tbody>
           {#each list as a (a.id)}
             <tr class:on={a.id === sel} onclick={() => open(a.id)}>
-              <td>{a.alert ? '⚠ ' : ''}{a.nickname}{a.kind === 'agent' ? ' · AI' : ''}</td>
+              <td>{a.alert ? '⚠ ' : ''}{a.nickname}{a.kind === 'agent' ? ' · AI' : ''}{#if a.test} <span class="badge test">테스트</span>{/if}</td>
               <td class="num">{a.id}</td>
               <td class="r num">{won(a.total)}</td>
               <td class="r num">{a.rank ?? '–'}</td>
@@ -164,7 +194,7 @@
         <div class="dhead">
           <button class="btn back" onclick={() => (sel = null)} aria-label="목록으로">‹</button>
           <div>
-            <h2>{det.nickname} <span class="sub">#{det.id}</span> <span class="badge" class:bad={det.status === 'suspended'}>{statusName(det.status)}</span></h2>
+            <h2>{det.nickname} <span class="sub">#{det.id}</span> <span class="badge" class:bad={det.status === 'suspended'}>{statusName(det.status)}</span>{#if det.test} <span class="badge test">테스트</span>{/if}</h2>
             <div class="sub">총자산 {gold(det.total)} · 순위 {det.rank ?? '–'} · 접속 화면 {det.live}개</div>
             {#if det.status === 'suspended'}<div class="sub">정지 사유: {det.suspendReason} · {det.suspendedBy}{det.suspendUntil ? ` · ${clock(det.suspendUntil)}까지` : ''}</div>{/if}
           </div>
@@ -251,6 +281,17 @@
             {/if}
             {#if allowed('operator')}<button class="btn big" onclick={forceLogout}>강제 로그아웃</button>{/if}
             {#if allowed('chief')}<button class="btn big" onclick={() => go('adjust', { account: det.id })}>보정 요청</button>{/if}
+            {#if allowed('chief') && det.kind === 'human'}
+              <div class="testbox">
+                <b>테스트 계정</b>
+                {#if det.test}<small class="sub">켬 · {det.test.by} · {clock(det.test.at)}</small>{/if}
+                {#each TF_NAMES as [k, name]}
+                  <label class="chk"><input type="checkbox" bind:checked={tf[k]} /> {name}</label>
+                {/each}
+                <button class="btn" disabled={!tf.gold && !tf.sure && !tf.power && !tf.items} onclick={() => setTest(true)}>{det.test ? '기능 바꾸기' : '테스트 계정 켜기'}</button>
+                {#if det.test}<button class="btn" onclick={() => setTest(false)}>끄기</button>{/if}
+              </div>
+            {/if}
           </aside>
         </div>
       {:else}
@@ -362,6 +403,15 @@
   }
   .big {
     height: 44px;
+  }
+  .testbox {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px dashed #7048e8;
   }
   .pinbox {
     display: flex;
