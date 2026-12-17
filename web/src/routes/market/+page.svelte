@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
   import { app, holding } from '$lib/state.svelte';
-  import { pct, dir, won } from '$lib/format';
+  import { dir, won, chg } from '$lib/format';
   import { prefs, savePrefs } from '$lib/settings.svelte';
   import MarketRow from '$lib/components/MarketRow.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -58,7 +58,7 @@
 
   <button class="card index between" onclick={() => (showIndex = !showIndex)} aria-expanded={showIndex}>
     <span class="t-caption sub">GPU 지수</span>
-    <span class="num t-headline">{app.index.toFixed(2)} <span class="t-caption {dir(app.indexChange)}">{pct(app.indexChange, 2)}</span></span>
+    <span class="num t-headline">{app.index.toFixed(2)} <span class="t-caption {dir(app.indexChange)}">{chg(app.indexChange)}</span></span>
   </button>
   {#if showIndex}
     <div class="card"><LineChart points={indexHist} height={120} showAxis /></div>

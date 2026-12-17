@@ -1,6 +1,6 @@
 <script lang="ts">
   // 가격 + 등락률. 새 체결가가 오면 배경이 300ms 번쩍인다 (1초에 1번 이하).
-  import { won, pct, arrow, dir } from '$lib/format';
+  import { won, dir, chg } from '$lib/format';
   import { prefs, reduced } from '$lib/settings.svelte';
   let {
     price,
@@ -18,7 +18,7 @@
     <span class="p num" class:fu={canFlash && flash === 'up'} class:fd={canFlash && flash === 'down'}>{won(price)}{unit ? ' G' : ''}</span>
   {/key}
   {#if change !== null}
-    <span class="c num {dir(change)}">{arrow(change)} {pct(Math.abs(change)).replace('+', '')}</span>
+    <span class="c num {dir(change)}">{chg(change)}</span>
   {/if}
 </span>
 

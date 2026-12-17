@@ -73,8 +73,8 @@
   }
   .feed {
     position: fixed;
-    top: calc(44px + var(--safe-t));
-    left: 0;
+    top: calc(var(--top-h) + var(--safe-t));
+    left: var(--nav-w);
     right: 0;
     height: 32px;
     z-index: 39;
@@ -108,11 +108,6 @@
     }
     100% {
       opacity: 0;
-    }
-  }
-  @media (min-width: 1024px) {
-    .feed {
-      left: 220px;
     }
   }
 </style>

@@ -47,12 +47,27 @@ export interface EventInfo {
   hourMs: number;
 }
 
+export interface Items {
+  thermal: number;
+  cooler: number;
+  scrap: number;
+}
+
 export interface Balance {
   gold: number;
   goldRes: number;
   cards: number[];
   cardsRes: number[];
   total: number;
+  items?: Items;
+}
+
+export interface BoxInfo {
+  round: number;
+  gold: number;
+  item: 'thermal' | 'cooler' | 'scrap' | null;
+  at: number;
+  opened: boolean;
 }
 
 export interface Power {
@@ -92,6 +107,14 @@ export const app = $state({
   toast: null as { id: number; text: string; kind: string } | null,
   rules: null as any,
   goldDelta: null as { id: number; amount: number } | null,
+  /** 정지 안내 (서 있으면 모든 화면 위에 전체 화면 안내) */
+  suspended: null as { reason: string; at: number } | null,
+  /** 아직 열지 않은 정각 상자 */
+  box: null as BoxInfo | null,
+  /** 강화 연출 중 (정각 상자 도착을 미룸) */
+  fxBusy: false,
+  /** 하단 탭 보관함 아이콘 배지 (조각 떨어짐) */
+  vaultBadge: null as { id: number; n: number } | null,
   lastSubscribed: 0,
 });
 
@@ -125,7 +148,7 @@ export async function loadEvent() {
 export async function loadSummary() {
   const s = await api('/me/summary');
   app.summary = s;
-  app.bal = { gold: s.gold, goldRes: s.goldRes, cards: s.cards, cardsRes: s.cardsRes, total: s.total };
+  app.bal = { gold: s.gold, goldRes: s.goldRes, cards: s.cards, cardsRes: s.cardsRes, total: s.total, items: s.items };
   app.power = { ...s.power, at: Date.now() };
   app.pendingOrders = s.pendingOrders;
   if (s.rank) app.rank = s.rank;
@@ -179,6 +202,9 @@ export function available(level: number) {
 }
 export function holding(level: number) {
   return (app.bal?.cards[level] ?? 0) + (app.bal?.cardsRes[level] ?? 0);
+}
+export function items(): Items {
+  return app.bal?.items ?? { thermal: 0, cooler: 0, scrap: 0 };
 }
 export function phase() {
   return app.event?.phase ?? 'lobby';

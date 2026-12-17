@@ -322,9 +322,10 @@
     font-weight: 600;
     justify-content: flex-end;
   }
+  /* 본문 열 안에 붙는 내 줄 (D5): 창 기준 fixed가 아니라 sticky라 오른쪽으로 넘치지 않는다 */
   .mine {
-    position: fixed;
-    bottom: calc(56px + var(--safe-b));
+    position: sticky;
+    bottom: calc(var(--nav-b) + var(--safe-b));
     background: var(--surface);
     padding: 0 var(--pad);
     border-top: 1px solid var(--line);
@@ -334,11 +335,5 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-  }
-  @media (min-width: 1024px) {
-    .mine {
-      left: 220px;
-      bottom: 0;
-    }
   }
 </style>

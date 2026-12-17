@@ -7,6 +7,18 @@ let accessExp = 0;
 export type RefreshResult = 'ok' | 'denied' | 'retry';
 let refreshing: Promise<RefreshResult> | null = null;
 let retryAfterUntil = 0;
+/** 정지 응답을 받으면 부르는 함수 (state가 등록한다: 순환 참조를 피하려고) */
+let onSuspended: (d: { reason: string; at: number }) => void = () => {};
+let suspendedFlag = false;
+export function setSuspendHandler(f: typeof onSuspended) {
+  onSuspended = (d) => {
+    suspendedFlag = true;
+    f(d);
+  };
+}
+export function clearSuspended() {
+  suspendedFlag = false;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -31,6 +43,12 @@ const MESSAGES: Record<string, string> = {
   MAX_LEVEL: '최대 단계예요',
   RATE_LIMITED: '너무 빨라요. 잠시 후 다시 해 주세요',
   CAPTCHA_REQUIRED: '사람인지 확인할게요',
+  SUSPENDED: '이용이 정지된 계정이에요',
+  ITEM_LEVEL: '이 단계에서는 쓸 수 없는 아이템이에요',
+  INSUFFICIENT_ITEMS: '아이템이 부족해요',
+  ITEM_BUY_LIMIT: '구매 한도를 넘어요',
+  ITEM_HOLD_LIMIT: '더 가질 수 없어요',
+  ITEMS_PAUSED: '잠시 쉬는 중이에요',
   NETWORK: '연결이 잠깐 끊겼어요. 다시 잇는 중…',
 };
 
@@ -57,6 +75,13 @@ export async function refreshSession(): Promise<RefreshResult> {
     try {
       const r = await fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'same-origin' });
       if (r.status === 401) return 'denied';
+      if (r.status === 403) {
+        const j = await r.json().catch(() => null);
+        if (j?.code === 'SUSPENDED') {
+          onSuspended(j.details ?? { reason: '', at: 0 });
+          return 'denied';
+        }
+      }
       if (!r.ok) {
         const ra = Number(r.headers.get('Retry-After'));
         retryAfterUntil = Date.now() + (Number.isFinite(ra) && ra > 0 ? ra * 1000 : 2000);
@@ -110,7 +135,7 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
       throw new ApiError('NETWORK', MESSAGES.NETWORK, 0);
     }
     clearToken();
-    if (!location.pathname.startsWith('/login')) goto('/login');
+    if (!suspendedFlag && !location.pathname.startsWith('/login')) goto('/login');
   }
   let j: any = null;
   try {
@@ -118,6 +143,7 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   } catch {
     /* 빈 응답 */
   }
+  if (r.status === 403 && j?.code === 'SUSPENDED') onSuspended(j.details ?? { reason: '', at: 0 });
   if (!r.ok) throw new ApiError(j?.code ?? 'ERROR', j?.message ?? MESSAGES[j?.code] ?? '잠시 문제가 생겼어요', r.status, j?.details);
   return j as T;
 }

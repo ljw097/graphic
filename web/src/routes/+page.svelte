@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
   import { app, powerNow } from '$lib/state.svelte';
-  import { gold, pct, arrow, dir, clock } from '$lib/format';
+  import { gold, dir, clock, chg } from '$lib/format';
   import Counter from '$lib/components/Counter.svelte';
   import LineChart from '$lib/components/LineChart.svelte';
   import LevelBadge from '$lib/components/LevelBadge.svelte';
@@ -78,7 +78,7 @@
       <button class="card total" onclick={() => (expand = !expand)} aria-expanded={expand}>
         <div class="between">
           <span class="t-caption sub">총자산</span>
-          <span class="num t-caption {dir(change)}">{arrow(change)} {pct(change)}</span>
+          <span class="num t-caption {dir(change)}">{chg(change)}</span>
         </div>
         <div class="t-display"><Counter value={total} /> G</div>
         <LineChart points={history} height={48} showAxis={false} />
@@ -126,7 +126,7 @@
       <section class="card">
         <a class="between" href="/market">
           <span class="t-headline">GPU 지수 <span class="num">{app.index.toLocaleString('ko-KR', { maximumFractionDigits: 1 })}</span></span>
-          <span class="num t-caption {dir(app.indexChange)}">{arrow(app.indexChange)} {pct(Math.abs(app.indexChange)).replace('+', '')}</span>
+          <span class="num t-caption {dir(app.indexChange)}">{chg(app.indexChange)}</span>
         </a>
         <div class="movers">
           <div class="t-micro sub">많이 오른 카드</div>

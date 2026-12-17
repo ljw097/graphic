@@ -85,3 +85,40 @@ export const fee = (amount: number) => (amount <= 0 ? 0 : Math.max(1, Math.round
 
 /** 성공 확률 색: 70% 이상 기본, 50~69% 주황, 50% 미만 빨강 */
 export const oddsTone = (p: number) => (p >= 0.7 ? '' : p >= 0.5 ? 'odds-mid' : 'odds-low');
+
+/** 등락: '▲ 4.2%' / '▼ 1.0%' (홈·거래 목록·관리자 모두 이 함수로) */
+export function chg(x: number | null | undefined, digits = 1) {
+  if (x == null || !isFinite(x)) return '–';
+  const v = Math.abs(x * 100).toFixed(digits);
+  if (Number(v) === 0) return `– ${v}%`;
+  return `${x > 0 ? '▲' : '▼'} ${v}%`;
+}
+/** 비중·비율: 부호 없이 '42.3%' */
+export function share(x: number | null | undefined, digits = 1) {
+  if (x == null || !isFinite(x)) return '–';
+  return `${(x * 100).toFixed(digits)}%`;
+}
+
+/** 화면 문구 사전 (R1: 매수·매도 용어 통일. 문구는 여기서만 가져온다) */
+export const T = {
+  buy: '매수',
+  sell: '매도',
+  goBuy: (lv: number) => `+${lv} 매수하러 가기`,
+  goSell: (lv: number) => `+${lv} 매도하러 가기`,
+  bought: '매수했어요',
+  sold: '매도했어요',
+  market: '시장가',
+  limit: '지정가',
+  bids: '매수 호가',
+  asks: '매도 호가',
+} as const;
+
+// ── 아이템 ──
+export type ItemId = 'thermal' | 'cooler' | 'scrap';
+export const ITEM_NAMES: Record<ItemId, string> = { thermal: '서멀 그리스', cooler: '쿨러', scrap: '부품 조각' };
+export const ITEM_SHORT: Record<ItemId, string> = { thermal: '그리스', cooler: '쿨러', scrap: '조각' };
+export const ITEM_KIND: Record<ItemId, string> = { thermal: '확률 아이템', cooler: '보호 아이템', scrap: '재료' };
+/** 강화할 카드 단계별 그리스 사용량 (서버 rules.ts와 같음) */
+export const thermalUse = (level: number) => (level <= 9 ? 1 : level <= 14 ? 2 : level <= 17 ? 3 : 5);
+export const scrapDrop = (level: number) => (level <= 9 ? 0 : level <= 14 ? 1 : level <= 17 ? 2 : 3);
+export const appliedP = (p: number, thermal: boolean) => (thermal ? Math.min(0.95, Math.round((p + 0.05) * 1e4) / 1e4) : p);

@@ -46,7 +46,45 @@
 
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
+  /* 배치 기준 (휴대전화 세로 기본). 화면 아래에 붙는 요소는 모두 이 값을 기준으로 본문 열 안에 둔다 */
+  --nav-w: 0px;
+  --nav-b: 56px;
+  --top-h: 44px;
+  --col-max: 100%;
+  /* 아이템 색 */
+  --i-thermal: #38b6e8;
+  --i-cooler: #3e63dd;
+  --i-scrap: #8a8f98;
   color-scheme: light;
+}
+/* 낮은 가로 화면(휴대전화 가로): 왼쪽 아이콘 레일 64, 상단 바 36 */
+@media (orientation: landscape) and (max-height: 499px) {
+  :root {
+    --nav-w: 64px;
+    --nav-b: 0px;
+    --top-h: 36px;
+  }
+}
+/* 태블릿 세로: 본문 최대 720 */
+@media (min-width: 600px) and (max-width: 1023px) and (min-height: 500px) {
+  :root {
+    --col-max: 720px;
+  }
+}
+/* 태블릿 가로·작은 노트북: 아이콘 레일 72 */
+@media (min-width: 1024px) {
+  :root {
+    --nav-w: 72px;
+    --nav-b: 0px;
+    --col-max: 100%;
+  }
+}
+/* PC: 사이드바 220, 본문(상단 바 포함) 최대 1200 가운데 */
+@media (min-width: 1280px) {
+  :root {
+    --nav-w: 220px;
+    --col-max: 1200px;
+  }
 }
 
 :root[data-theme='dark'] {

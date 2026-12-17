@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Ticker } from '$lib/state.svelte';
-  import { mss } from '$lib/format';
+  import { mss, chg } from '$lib/format';
   import { serverNow, app } from '$lib/state.svelte';
   import LevelBadge from './LevelBadge.svelte';
   import Price from './Price.svelte';
@@ -25,7 +25,7 @@
       {:else if t.atHigh}<span class="pill">상한가</span>
       {:else if t.atLow}<span class="pill">하한가</span>
       {:else if t.noTrade}<span class="sub">거래 없음</span>
-      {:else}<span class="num {t.changePct > 0 ? 'up' : t.changePct < 0 ? 'down' : 'sub'}">{t.changePct > 0 ? '▲' : t.changePct < 0 ? '▼' : '–'} {(Math.abs(t.changePct) * 100).toFixed(1)}%</span>{/if}
+      {:else}<span class="num {t.changePct > 0 ? 'up' : t.changePct < 0 ? 'down' : 'sub'}">{chg(t.changePct)}</span>{/if}
     </span>
   </span>
   <Spark data={t.spark} />

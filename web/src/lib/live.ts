@@ -1,5 +1,5 @@
 // 실시간 연결: 웹소켓 하나, 채널 구독, 재연결, 폴링 대체 경로
-import { api } from './api';
+import { api, setSuspendHandler } from './api';
 import { app, applyTickers, loadSummary, loadTickers, toast, loadEvent } from './state.svelte';
 import { prefs } from './settings.svelte';
 import { haptic } from './haptics';
@@ -35,6 +35,23 @@ export function on(ch: string, h: Handler) {
       send({ op: 'unsubscribe', ch: [ch] });
     }
   };
+}
+
+/** 정지: 4403·user.notice·403 SUSPENDED 모두 여기로. 다시 연결하지 않는다 */
+export function suspend(d: { reason?: string; at?: number }) {
+  app.suspended = { reason: d.reason ?? '', at: d.at || Date.now() };
+  disconnect();
+}
+setSuspendHandler(suspend);
+
+/** 화면이 다시 보이면 /me를 한 번 불러 정지 여부를 확인한다 (꺼져 있던 동안의 정지) */
+async function checkSuspended() {
+  if (app.suspended || !app.authed) return;
+  try {
+    await api('/me');
+  } catch {
+    /* 403 SUSPENDED면 api가 suspend()를 부른다 */
+  }
 }
 
 function send(m: unknown) {
@@ -85,6 +102,10 @@ export async function connect() {
       return;
     }
     if (m.ch === 'hello' || m.ch === 'pong') return;
+    if (m.ch === 'user.notice') {
+      if (m.data?.kind === 'suspended') suspend(m.data);
+      return;
+    }
     dispatch(m.ch, m.data, m.seq);
   };
   sock.onclose = (ev) => {
@@ -92,7 +113,8 @@ export async function connect() {
     ws = null;
     app.connected = false;
     if (ev.code === 4403) {
-      toast('이용이 정지된 계정이에요', 'error');
+      suspend(app.suspended ?? {});
+      checkSuspended();
       return;
     }
     if (!stopped) scheduleRetry();
@@ -141,6 +163,7 @@ export function onVisibility(isHidden: boolean) {
     // 백그라운드: user.* 만 남김
     send({ op: 'unsubscribe', ch: [...handlers.keys(), ...BASE].filter((c) => !c.startsWith('user.')) });
   } else {
+    checkSuspended();
     Promise.allSettled([loadSummary(), loadTickers(), loadEvent()]);
     lastSeq.clear();
     send({ op: 'subscribe', ch: [...new Set([...BASE, ...handlers.keys()])].filter((c) => !c.startsWith('user.')) });
@@ -163,11 +186,15 @@ on('ticker.all', (d) => {
 
 on('user.balance', (d) => {
   if (d.bonus) {
-    app.goldDelta = { id: Date.now(), amount: d.bonus };
-    toast(`정각 보너스 +${gold(d.bonus)}`, 'success');
+    // 정각 상자: 토스트 대신 화면 아래에서 상자 카드가 올라온다 (강화 연출 중이면 끝날 때까지 보류)
+    if (d.box) app.box = d.box;
+    else {
+      app.goldDelta = { id: Date.now(), amount: d.bonus };
+      toast(`정각 보너스 +${gold(d.bonus)}`, 'success');
+    }
     return;
   }
-  app.bal = { gold: d.gold, goldRes: d.goldRes, cards: d.cards, cardsRes: d.cardsRes, total: d.total };
+  app.bal = { gold: d.gold, goldRes: d.goldRes, cards: d.cards, cardsRes: d.cardsRes, total: d.total, items: d.items };
 });
 on('user.power', (d) => {
   app.power = { ...d, at: Date.now() };

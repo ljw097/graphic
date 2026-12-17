@@ -1,4 +1,4 @@
-// 파티클: 화면 전체에 canvas 1개, 동시에 90개 이하
+// 파티클: 화면 전체에 canvas 1개, 동시에 160개 이하. 넘치면 우선순위가 낮은 종류부터 지운다
 import { fx } from './settings.svelte';
 
 interface P {
@@ -10,7 +10,7 @@ interface P {
   max: number;
   size: number;
   color: string;
-  kind: 'spark' | 'confetti' | 'smoke' | 'dust' | 'ray' | 'orb' | 'streak' | 'ember';
+  kind: 'spark' | 'confetti' | 'smoke' | 'dust' | 'ray' | 'orb' | 'streak' | 'ember' | 'wind' | 'chip';
   rot: number;
   vr: number;
 }
@@ -20,7 +20,23 @@ let ctx: CanvasRenderingContext2D | null = null;
 const ps: P[] = [];
 let raf = 0;
 let last = 0;
-const MAX = 90;
+const MAX = 160;
+/** 넘칠 때 지우는 순서: 충전 < 불씨 < 연기 < 터짐 < 종이 (낮은 것부터) */
+const PRIORITY: Record<P['kind'], number> = { orb: 0, spark: 1, dust: 1, ray: 1, wind: 2, ember: 2, smoke: 3, streak: 4, chip: 4, confetti: 5 };
+function evict() {
+  let at = 0;
+  for (let i = 1; i < ps.length; i++) {
+    const a = PRIORITY[ps[i].kind];
+    const b = PRIORITY[ps[at].kind];
+    // 우선순위가 낮을수록, 같으면 오래된 것(앞쪽)부터
+    if (a < b) at = i;
+  }
+  ps.splice(at, 1);
+}
+/** 결과가 나오는 순간 남은 충전 입자를 모두 없앤다 */
+export function clearCharge() {
+  for (let i = ps.length - 1; i >= 0; i--) if (ps[i].kind === 'orb') ps.splice(i, 1);
+}
 
 function ensure() {
   if (canvas) return;
@@ -43,7 +59,7 @@ function resize() {
 function add(p: Omit<P, 'rot' | 'vr'> & Partial<P>) {
   if (!fx.particles) return;
   ensure();
-  if (ps.length >= MAX) ps.shift();
+  if (ps.length >= MAX) evict();
   ps.push({ rot: 0, vr: 0, ...p } as P);
   if (!raf) {
     last = performance.now();
@@ -71,6 +87,13 @@ function loop(t: number) {
       p.vy -= 10 * dt;
       p.size += 14 * dt;
     } else if (p.kind === 'dust') p.vy += 60 * dt;
+    else if (p.kind === 'wind') {
+      // 쿨러 바람: 카드를 감싸고 돈다
+      const a = Math.atan2(p.y - p.rot, p.x - p.vr) + 6 * dt;
+      const r = Math.hypot(p.x - p.vr, p.y - p.rot) + 30 * dt;
+      p.x = p.vr + Math.cos(a) * r - p.vx * dt;
+      p.y = p.rot + Math.sin(a) * r - p.vy * dt;
+    }
     else if (p.kind === 'streak') {
       p.vx *= 1 - 3 * dt;
       p.vy *= 1 - 3 * dt;
@@ -85,6 +108,14 @@ function loop(t: number) {
     ctx.save();
     ctx.globalAlpha = p.kind === 'smoke' ? 0.45 * (1 - k) : p.kind === 'orb' ? Math.min(1, k * 3) : p.kind === 'ember' ? (1 - k) * (0.6 + 0.4 * Math.sin(p.life / 40)) : 1 - k * k;
     ctx.fillStyle = p.color;
+    if (p.kind === 'wind') {
+      ctx.globalAlpha = 0.8 * (1 - k);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
     if (p.kind === 'orb' || p.kind === 'streak' || p.kind === 'ember') {
       // 빛나는 알갱이: 겹칠수록 밝아진다
       ctx.globalCompositeOperation = 'lighter';
@@ -204,4 +235,14 @@ export function embers(x: number, y: number, n = 16) {
       kind: 'ember',
       rot: Math.random(),
     });
+}
+
+/** 쿨러 바람: 파란 바람 입자가 카드를 감싸고 지나간다 */
+export function wind(x: number, y: number, n = 12) {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const r = rnd(50, 80);
+    // vr·rot에 회전 중심을 담는다
+    add({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, vx: 0, vy: 0, life: 0, max: rnd(600, 800), size: rnd(2, 3.5), color: Math.random() < 0.4 ? '#ffffff' : '#6e8bff', kind: 'wind', vr: x, rot: y });
+  }
 }

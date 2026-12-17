@@ -1,15 +1,15 @@
 <script lang="ts">
-  // 작업실: 만들기 → 고르기 → 판단하기 → 강화하기 → 사고팔러 가기
+  // 작업실: ① 전력+조립 → ② 카드 고르기 → ③ 무대 → ④ 아이템 슬롯 → ⑤ 판단 카드(자리 고정) → ⑥ 하단 고정 바(강화·매매 이동)
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { api, ApiError, newKey } from '$lib/api';
-  import { app, powerNow, available, toast, loadSummary } from '$lib/state.svelte';
-  import { gold, won, mss, fee, gradeOf, gradeColor, gradeInk, oddsTone } from '$lib/format';
-  import { fx } from '$lib/settings.svelte';
+  import { app, powerNow, available, toast, loadSummary, items } from '$lib/state.svelte';
+  import { gold, won, mss, fee, gradeOf, gradeColor, gradeInk, oddsTone, thermalUse, scrapDrop, appliedP, ITEM_NAMES, ITEM_SHORT, T } from '$lib/format';
+  import { fx, prefs } from '$lib/settings.svelte';
   import { haptic } from '$lib/haptics';
   import * as sfx from '$lib/sound';
-  import { sparks, confetti, smoke, charge, burst, embers } from '$lib/fx';
+  import { sparks, confetti, smoke, charge, burst, embers, clearCharge, wind } from '$lib/fx';
   import { fade } from 'svelte/transition';
   import { on } from '$lib/live';
   import { macro, gate } from '$lib/macro.svelte';
@@ -21,6 +21,9 @@
   import Sheet from '$lib/components/Sheet.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import LineChart from '$lib/components/LineChart.svelte';
+  import CandleChart from '$lib/components/CandleChart.svelte';
+  import ItemIcon from '$lib/components/ItemIcon.svelte';
+  import Counter from '$lib/components/Counter.svelte';
 
   const rules = $derived(app.rules);
   const P = (l: number) => rules?.enhance?.[l]?.p ?? 0;
@@ -45,6 +48,55 @@
     slideDir = l > selected ? 1 : -1;
     selected = l;
     result = null;
+    stage = 'idle';
+    shownLevel = null;
+    // 단계를 바꾸면 쓸 수 없게 된 아이템은 슬롯에서 뺀다
+    if (useCooler && l < COOLER_MIN) useCooler = false;
+  }
+
+  // ── 아이템 슬롯 (확률 · 보호) ──
+  const COOLER_MIN = 5;
+  let useThermal = $state(false);
+  let useCooler = $state(false);
+  let lastUsed = $state<{ thermal: boolean; cooler: boolean } | null>(null);
+  let itemSheet = $state<null | 'thermal' | 'cooler'>(null);
+  const have = $derived(items());
+  const needThermal = $derived(thermalUse(selected));
+  const thermalOk = $derived(have.thermal >= needThermal);
+  const coolerAllowed = $derived(selected >= COOLER_MIN && selected < 20);
+  // 가진 수가 줄면 슬롯을 비운다
+  $effect(() => {
+    if (busy) return;
+    if (useThermal && !thermalOk) useThermal = false;
+    if (useCooler && (have.cooler < 1 || !coolerAllowed)) useCooler = false;
+  });
+  const pBase = $derived(P(selected));
+  const pNow = $derived(appliedP(pBase, useThermal));
+  function slotTap(kind: 'thermal' | 'cooler') {
+    if (busy) return;
+    if (kind === 'cooler' && !coolerAllowed) {
+      toast(`쿨러는 +${COOLER_MIN}부터 쓸 수 있어요`);
+      return;
+    }
+    itemSheet = kind;
+  }
+  function putIn(kind: 'thermal' | 'cooler') {
+    if (kind === 'thermal') useThermal = true;
+    else useCooler = true;
+    itemSheet = null;
+    haptic(10);
+  }
+  function takeOut(kind: 'thermal' | 'cooler', e?: Event) {
+    e?.stopPropagation();
+    if (busy) return;
+    if (kind === 'thermal') useThermal = false;
+    else useCooler = false;
+  }
+  function putLast() {
+    if (!lastUsed) return;
+    if (lastUsed.thermal && thermalOk) useThermal = true;
+    if (lastUsed.cooler && have.cooler > 0 && coolerAllowed) useCooler = true;
+    lastUsed = null;
   }
 
   // ── 판단 도우미 ──
@@ -52,8 +104,7 @@
   const tn = $derived(app.tickers[selected + 1]);
   const sellNow = $derived(t?.bid ? t.bid - fee(t.bid) : 0);
   const ifSuccess = $derived(tn?.bid ? tn.bid - fee(tn.bid) : 0);
-  const ev = $derived(ifSuccess ? P(selected) * ifSuccess - COST(selected) : 0);
-  const best = $derived(Math.max(sellNow, ev));
+  const ev = $derived(ifSuccess ? pNow * ifSuccess - COST(selected) : 0);
 
   // ── 전력·조립 ──
   const power = $derived(powerNow());
@@ -83,6 +134,11 @@
   function holdDown(e?: Event) {
     e?.preventDefault();
     if (app.event?.phase !== 'open' || holding) return;
+    // 강화 중에는 조립을 잠근다 (R5·A7)
+    if (busy) {
+      nudge();
+      return;
+    }
     if (power.power < 1) {
       nudge();
       return;
@@ -92,7 +148,7 @@
     holdStart = performance.now();
     const step = (now: number) => {
       if (!holding) return;
-      if (macro.locked) {
+      if (macro.locked || busy) {
         holdUp();
         return;
       }
@@ -119,7 +175,7 @@
     requestAnimationFrame(back);
   }
   async function doAssemble(holdMs: number) {
-    if (macro.locked) return;
+    if (macro.locked || busy) return;
     if (powerNow().power < 1) {
       holdUp();
       nudge();
@@ -157,7 +213,7 @@
   }
 
   // ── 강화 ──
-  type Stage = 'idle' | 'prep' | 'oc' | 'tension' | 'wait' | 'success' | 'burned';
+  type Stage = 'idle' | 'prep' | 'oc' | 'tension' | 'wait' | 'success' | 'cooled' | 'burned';
   let stage = $state<Stage>('idle');
   let busy = $state(false);
   let mhz = $state(1800);
@@ -172,7 +228,22 @@
   let waveKey = $state(0);
   let raysKey = $state(0);
   let gradeUp = $state<string | null>(null);
-  let result = $state<null | { ok: boolean; from: number; lost: number }>(null);
+  let result = $state<null | { ok: boolean; cooled: boolean; from: number; to: number | null; lost: number; scrap: number; items: { thermal: number; cooler: number } }>(null);
+  /** 결과 공개를 나눠 보여 주기 위한 단계 (A1·A5): 문구는 마지막에 나온다 */
+  let reveal = $state(0);
+  /** 결과 뒤 600ms 동안 Enter 무시 (R6), 버튼이 다시 살아날 때 한 번 반짝 (A3) */
+  let readyAt = 0;
+  let readyKey = $state(0);
+  /** 응답이 1초 넘게 늦을 때 (A4) */
+  let slow = $state(false);
+  let slowStart = $state(0);
+  /** 그리스 막·쿨러 장착 표시 */
+  let greased = $state(false);
+  let fanOn = $state(false);
+  let coolKey = $state(0);
+  let scrapFly = $state<{ id: number; n: number; x: number; y: number; tx: number; ty: number } | null>(null);
+  /** 결과가 나온 뒤 카드 그림은 이 단계로 보인다 (성공 250ms에 교체) */
+  let shownLevel = $state<number | null>(null);
   // 강화 전 확인 창: +10 이상은 매번 확률·비용·잃을 가치를 다시 보여 주고 확인받는다
   let askOpen = $state(false);
   let askLevel = $state(0);
@@ -210,17 +281,24 @@
     }
     askOpen = false;
     busy = true;
+    app.fxBusy = true;
     result = null;
+    reveal = 0;
+    slow = false;
     gradeUp = null;
+    shownLevel = level;
     app.holdFeed = true;
     const key = newKey();
+    const useItems = { thermal: useThermal, cooler: useCooler };
+    greased = false;
+    fanOn = false;
     const total = fx.enhanceMsFor(level);
     const k = total / 1800;
     clearTimeout(cineT);
     cine = total >= 1000;
     spot = stageCenter();
     energy = level + 1 < 5 ? '#8fb4ff' : gradeColor(level + 1);
-    const req = api('/workshop/enhance', { method: 'POST', body: { level }, key }).then(
+    const req = api('/workshop/enhance', { method: 'POST', body: { level, items: useItems }, key }).then(
       (r) => ({ ok: true as const, r }),
       (e) => ({ ok: false as const, e }),
     );
@@ -239,6 +317,9 @@
       ocStep = 0;
       thermo = 0.1;
       sfx.fanStart();
+      // 아이템 연출은 준비 구간 안에 끼워 넣는다 (강화 타임라인을 늘리지 않음)
+      greased = useItems.thermal;
+      fanOn = useItems.cooler;
       await wait(250 * k);
       // 오버클럭 3단계 250~1150ms
       stage = 'oc';
@@ -269,19 +350,29 @@
         pump();
         await wait(100);
       }
+      // 응답이 늦으면: 1초 넘게 같은 떨림을 반복하지 않고, 떨림을 줄인 채 기다리는 중임을 알린다 (A4)
       const t0 = performance.now();
       while (!done && performance.now() - t0 < 3000) {
-        pump();
+        if (performance.now() - t0 > 1000) {
+          if (!slow) {
+            slow = true;
+            slowStart = Date.now();
+          }
+        } else pump();
         await wait(100);
       }
     }
     if (!done) {
       stage = 'wait';
+      if (!slow) {
+        slow = true;
+        slowStart = Date.now();
+      }
       // 같은 요청 번호(멱등 키)로 결과를 다시 조회
       for (let i = 0; i < 10 && !done; i++) {
         await wait(1000);
         try {
-          res = await api('/workshop/enhance', { method: 'POST', body: { level }, key });
+          res = await api('/workshop/enhance', { method: 'POST', body: { level, items: useItems }, key });
           done = true;
         } catch (e) {
           if (e instanceof ApiError && e.code !== 'NETWORK') {
@@ -292,12 +383,18 @@
       }
     }
     sfx.fanStop();
+    slow = false;
+    clearCharge();
     if (err || !res) {
       cine = false;
       stage = 'idle';
       busy = false;
+      app.fxBusy = false;
       app.holdFeed = false;
       thermo = 0;
+      greased = false;
+      fanOn = false;
+      shownLevel = null;
       toast(err instanceof ApiError ? `${err.message} · 골드와 카드는 그대로예요` : '결과를 받지 못했어요. 보관함의 강화 기록을 확인해 주세요', 'error');
       return;
     }
@@ -307,64 +404,140 @@
     }
     if (app.summary) app.summary.lastEnhanced = res.newLevel ?? level;
     const ok = res.result === 'success';
-    result = { ok, from: level, lost: res.lostValue || app.tickers[level]?.valuation || 0 };
-    announce = ok ? `강화 성공. +${level + 1} 카드가 됐어요` : `+${level} 카드가 타버렸어요`;
+    const cooled = res.result === 'cooled';
+    // 성공·실패 모두 슬롯을 비운다. 다음 강화에서 '지난번처럼 넣기'로 제안만 한다
+    lastUsed = useItems.thermal || useItems.cooler ? useItems : null;
+    useThermal = false;
+    useCooler = false;
+    greased = false;
+    result = {
+      ok,
+      cooled,
+      from: level,
+      to: res.newLevel ?? null,
+      lost: res.lostValue || app.tickers[level]?.valuation || 0,
+      scrap: res.scrap ?? 0,
+      items: res.itemsUsed ?? { thermal: 0, cooler: 0 },
+    };
+    announce = ok
+      ? `강화 성공. +${level + 1} 카드가 됐어요`
+      : cooled
+        ? `쿨러가 막았어요. +${level - 1}로 내려갔어요`
+        : `+${level} 카드가 타버렸어요`;
     const c = stageCenter();
+    const S = total ? Math.max(0.35, k) : 0; // 결과 연출 시간 비율 ('짧게'는 줄임, '끄기'는 0)
     if (ok) {
+      // A5: 0 플래시 → 120 충격파 → 250 카드 교체(1.15→1.0) → 400 등급 색·배지 → 650 '성공!'
       stage = 'success';
       thermo = 0;
+      fanOn = false;
       if (fx.flash) flashKey++;
-      waveKey++;
-      if (cine) burst(c.x, c.y, level + 1 >= 10 ? 32 : 22, [energy, '#ffffff', energy]);
       haptic([20, 40, 20]);
       sfx.ding(level + 1 >= 10);
       const to = level + 1;
+      await wait(120 * S);
+      waveKey++;
+      if (cine) burst(c.x, c.y, to >= 10 ? 32 : 22, [energy, '#ffffff', energy]);
+      await wait(130 * S);
+      shownLevel = to;
+      selected = to;
+      reveal = 1;
+      await wait(150 * S);
       if ([5, 10, 15, 18, 20].includes(to)) gradeUp = `${gradeOf(to).name} 등급 달성`;
-      if (to >= 10) confetti(40, [gradeColor(to), '#ffffff', gradeColor(to)]);
+      reveal = 2;
       if (to >= 15) edgeKey++;
       if (to === 20) {
         raysKey++;
         flashGold = true;
         setTimeout(() => (flashGold = false), 2500);
       }
-      selected = to;
+      await wait(250 * S);
+      if (to >= 10) confetti(40, [gradeColor(to), '#ffffff', gradeColor(to)]);
+      reveal = 3;
+    } else if (cooled) {
+      // 쿨러가 막음: 흰 플래시·흔들림 없이. 온도계 멈춤 → 팬이 빠르게 돌며 바람 → 온도계 내려감 → 배지 숫자가 아래로 → 팬이 부서짐
+      stage = 'cooled';
+      thermo = 1;
+      haptic(40);
+      sfx.ding(false);
+      await wait(150 * S);
+      coolKey++;
+      wind(c.x, c.y, 12);
+      await wait(250 * S);
+      thermo = 0.2;
+      await wait(200 * S);
+      shownLevel = level - 1;
+      selected = level - 1;
+      reveal = 1;
+      await wait(200 * S);
+      fanOn = false;
+      reveal = 3;
     } else {
+      // A1: 0 플래시(120) → 120 그을음(300, 이때 흔들림) → 420 글리치 1회 → 500 연기·불씨 → 팬 정지, 회색으로 식음
       stage = 'burned';
       thermo = 1;
+      fanOn = false;
       if (fx.flash) flashKey++;
-      smoke(c.x, c.y, 15);
-      if (cine) embers(c.x, c.y, 18);
       haptic(80);
       sfx.burn();
-      if (fx.shake) {
-        glitchKey++;
-        shake(6, 200);
-      }
+      await wait(120 * S);
+      reveal = 1; // 그을음
+      shake(6, 200);
+      await wait(300 * S);
+      if (fx.shake) glitchKey++;
+      await wait(80 * S);
+      smoke(c.x, c.y, 15);
+      if (cine) embers(c.x, c.y, 18);
+      reveal = 3; // 문구는 연기가 오르기 시작할 때
+      if (result.scrap) flyScrap(result.scrap);
     }
-    // 결과가 나오면 어둠이 서서히 걷힌다
-    if (cine) cineT = setTimeout(() => (cine = false), 900);
-    await wait(total ? 450 : 0);
+    // A3: 어둠이 걷히는 시간과 버튼이 다시 눌리는 시간을 600ms로 맞춘다
+    if (cine) cineT = setTimeout(() => (cine = false), total ? 600 : 0);
+    await wait(total ? 600 : 0);
     busy = false;
+    app.fxBusy = false;
     app.holdFeed = false;
+    readyAt = performance.now();
+    readyKey++;
     loadSummary().catch(() => {});
+  }
+
+  /** 부품 조각이 카드 자리에서 하단 탭(또는 사이드바)의 보관함 아이콘으로 날아간다 */
+  function flyScrap(n: number) {
+    const c = stageCenter();
+    const target = [...document.querySelectorAll('a[href="/vault"]')].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0);
+    const tx = target ? target.left + target.width / 2 : innerWidth / 2;
+    const ty = target ? target.top + target.height / 2 : innerHeight;
+    scrapFly = { id: Date.now(), n, x: c.x, y: c.y, tx, ty };
+    setTimeout(() => {
+      app.vaultBadge = { id: Date.now(), n };
+      scrapFly = null;
+    }, 600 + n * 80);
   }
 
   // ── 결과 후 버튼 ──
   const nextActions = $derived.by(() => {
     const l = selected;
-    if (result?.ok) return { primary: l < 20 ? `한 번 더 강화 · ${Math.round(P(l) * 100)}% · ${won(COST(l))} G` : null, a: { text: `+${l} 매도하러 가기`, href: `/market/${l}?sheet=sell` }, b: l < 20 ? { text: `+${l + 1} 시세 보기`, href: `/market/${l + 1}` } : null };
+    if (result?.ok || result?.cooled)
+      return {
+        primary: l < 20 ? `한 번 더 강화 · ${Math.round(pNow * 100)}% · ${won(COST(l))} G${itemTail}` : null,
+        a: { text: T.goSell(l), href: `/market/${l}?sheet=sell` },
+        b: l < 20 ? { text: T.goBuy(l + 1), href: `/market/${l + 1}?sheet=buy` } : null,
+      };
     if (result && !result.ok) {
       const left = available(result.from);
       return {
         primary: left > 0 ? '같은 단계 카드 고르기' : '+0 카드 조립하기',
-        a: { text: `+${result.from} 다시 매수하러 가기`, href: `/market/${result.from}?sheet=buy` },
+        a: { text: T.goBuy(result.from), href: `/market/${result.from}?sheet=buy` },
         b: null,
       };
     }
-    return { primary: null, a: { text: `+${l} 매도하러 가기`, href: `/market/${l}?sheet=sell` }, b: l < 20 ? { text: `+${l + 1} 매수하러 가기`, href: `/market/${l + 1}?sheet=buy` } : null };
+    return { primary: null, a: { text: T.goSell(l), href: `/market/${l}?sheet=sell` }, b: l < 20 ? { text: T.goBuy(l + 1), href: `/market/${l + 1}?sheet=buy` } : null };
   });
+  /** 강화 버튼 끝에 붙는 쓸 아이템 ('· 그리스 1 · 쿨러') */
+  const itemTail = $derived(`${useThermal ? ` · 그리스 ${needThermal}` : ''}${useCooler ? ' · 쿨러' : ''}`);
   function primaryAction() {
-    if (result && !result.ok) {
+    if (result && !result.ok && !result.cooled) {
       const lv = result.from;
       result = null;
       stage = 'idle';
@@ -381,8 +554,8 @@
 
   // ── 노트북 오른쪽 열 ──
   let wide = $state(false);
-  let chartA = $state<{ t: number; v: number }[]>([]);
-  let chartB = $state<{ t: number; v: number }[]>([]);
+  let chartA = $state<any[]>([]);
+  let chartB = $state<any[]>([]);
   let book = $state<any>(null);
   let stats = $state<any[]>([]);
   async function loadSide() {
@@ -393,8 +566,8 @@
       selected < 20 ? api(`/market/${selected + 1}/candles?interval=1m&from=${from}`) : Promise.resolve({ candles: [] }),
       api('/workshop/stats'),
     ]);
-    chartA = a.candles.map((c: any) => ({ t: c.t, v: c.c }));
-    chartB = b.candles.map((c: any) => ({ t: c.t, v: c.c }));
+    chartA = a.candles;
+    chartB = b.candles;
     stats = s.rows;
   }
   $effect(() => {
@@ -433,6 +606,8 @@
         e.preventDefault();
       } else if (e.key === 'Enter' && !busy) {
         e.preventDefault();
+        // 결과 뒤 600ms 동안, 그리고 키를 누른 채 반복되는 입력은 무시 (연타로 확인 없이 연속 강화되는 것 방지)
+        if (e.repeat || performance.now() - readyAt < 600) return;
         if (!gate('enhance', e)) return;
         result ? primaryAction() : enhance();
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -450,6 +625,7 @@
       removeEventListener('keyup', ku);
       sfx.fanStop();
       app.holdFeed = false;
+      app.fxBusy = false;
       clearTimeout(cineT);
     };
   });
@@ -458,7 +634,8 @@
   const lowGold = $derived((app.bal?.gold ?? 0) < COST(selected));
   const spin = $derived(stage === 'burned' ? 'stop' : stage === 'tension' ? 'max' : stage === 'oc' ? (ocStep >= 2 ? 'fast' : 'normal') : 'slow');
   const dim = $derived(stage === 'prep' || stage === 'oc' || stage === 'tension' || stage === 'wait');
-  const showLevel = $derived(selected);
+  const showLevel = $derived(shownLevel ?? selected);
+  const goldAfter = $derived((app.bal?.gold ?? 0) - COST(selected));
 </script>
 
 {#if cine}
@@ -483,82 +660,81 @@
 <div class="ws page" class:dim class:cine>
   <h1 class="sr-only">강화</h1>
   <div class="left">
-    <!-- ① 전력 -->
-    <section class="power">
+    <!-- ① 전력 + 조립 한 줄 (48px). 강화 중에는 조립을 잠근다 -->
+    <section class="powerrow">
       <span class="row bolt"><Icon name="bolt" size={18} /></span>
       <div class="cells" role="meter" aria-valuemin="0" aria-valuemax="10" aria-valuenow={power.power} aria-label="전력">
         {#each Array(10) as _, i}
           {#key i < power.power}<span class="cell" class:on={i < power.power}></span>{/key}
         {/each}
       </div>
-      <span class="t-caption num sub">{power.power >= 10 ? '가득 참' : `다음 ${mss(power.nextMs)}`}</span>
+      <span class="t-micro num sub ptime">{power.power >= 10 ? '가득' : mss(power.nextMs)}</span>
+      <button
+        class="assemble"
+        bind:this={assembleBtn}
+        class:holding
+        class:nopower={open && power.power < 1}
+        class:locked={busy}
+        class:shaking
+        disabled={!open}
+        aria-disabled={(open && power.power < 1) || busy}
+        style:--p={holdProgress}
+        onpointerdown={holdDown}
+        onpointerup={holdUp}
+        onpointerleave={holdUp}
+        onpointercancel={holdUp}
+        oncontextmenu={(e) => e.preventDefault()}
+        ondblclick={(e) => !busy && gate('assemble', e) && doAssemble(1000)}
+        aria-label={!open
+          ? '개장 후에 조립할 수 있어요'
+          : busy
+            ? '강화 중에는 조립할 수 없어요'
+            : power.power < 1
+              ? `전력이 모자라요 · ${mss(power.nextMs)} 뒤 1칸 충전`
+              : '꾹 눌러 +0 카드 조립 (화면 낭독기는 두 번 누르기)'}
+      >
+        <span class="ring" aria-hidden="true"></span>
+        <span class="row">
+          {#key snap}<span class="parts" class:go={snap > 0}><i></i><i></i><i></i></span>{/key}
+          {#if !open || busy}<Icon name="lock" size={16} />{:else}<Icon name="driver" size={18} />{/if}
+          <span class="alabel">{!open ? '개장 후' : power.power < 1 ? '전력 부족' : '꾹 눌러 조립'}</span>
+        </span>
+        {#key flyKey}{#if flyKey && !busy}<span class="fly"><CardGlyph level={0} width={40} spin="stop" glow={false} /></span>{/if}{/key}
+      </button>
     </section>
 
-    <!-- ② 조립 -->
-    <button
-      class="assemble"
-      bind:this={assembleBtn}
-      class:holding
-      class:nopower={open && power.power < 1}
-      class:shaking
-      disabled={!open}
-      aria-disabled={open && power.power < 1}
-      style:--p={holdProgress}
-      onpointerdown={holdDown}
-      onpointerup={holdUp}
-      onpointerleave={holdUp}
-      onpointercancel={holdUp}
-      oncontextmenu={(e) => e.preventDefault()}
-      ondblclick={(e) => gate('assemble', e) && doAssemble(1000)}
-      aria-label={!open
-        ? '개장 후에 조립할 수 있어요'
-        : power.power < 1
-          ? `전력이 모자라요 · ${mss(power.nextMs)} 뒤 1칸 충전`
-          : '꾹 눌러 +0 카드 조립 (화면 낭독기는 두 번 누르기)'}
-    >
-      <span class="ring" aria-hidden="true"></span>
-      <span class="row">
-        {#key snap}<span class="parts" class:go={snap > 0}><i></i><i></i><i></i></span>{/key}
-        <Icon name="driver" size={20} />
-        {#if !open}<Icon name="lock" size={16} /> 개장 후에 조립할 수 있어요
-        {:else if power.power < 1}전력이 모자라요 · {mss(power.nextMs)}
-        {:else}꾹 눌러 +0 카드 조립{/if}
-      </span>
-      {#key flyKey}{#if flyKey}<span class="fly"><CardGlyph level={0} width={40} spin="stop" glow={false} /></span>{/if}{/key}
-    </button>
-
-    <!-- ③ 내 카드 고르기 + 보유 골드 -->
+    <!-- ② 카드 고르기 -->
     <div class="pickrow">
-    <div class="hscroll picks" role="listbox" aria-label="강화할 카드">
-      {#each owned as o (o.l)}
-        <button class="chip" class:on={o.l === selected} role="option" aria-selected={o.l === selected} onclick={() => pick(o.l)}>
-          <LevelBadge level={o.l} size="sm" />
-          {#key o.q}<span class="num bump">×{o.q}</span>{/key}
-        </button>
-      {:else}
-        <span class="t-caption sub">카드가 없어요. 위에서 조립하거나 거래 화면에서 매수하세요</span>
-      {/each}
-    </div>
-    <div class="goldbox num" aria-label="보유 골드">
-      <span class="t-micro sub">보유 골드</span>
-      {#key app.bal?.gold}<b class="bump" class:danger={lowGold}>{gold(app.bal?.gold ?? 0)}</b>{/key}
-    </div>
+      <div class="hscroll picks" role="listbox" aria-label="강화할 카드">
+        {#each owned as o (o.l)}
+          <button class="chip" class:on={o.l === selected} role="option" aria-selected={o.l === selected} onclick={() => pick(o.l)}>
+            <LevelBadge level={o.l} size="sm" />
+            {#key o.q}<span class="num bump">×{o.q}</span>{/key}
+          </button>
+        {:else}
+          <span class="t-caption sub">카드가 없어요. 위에서 조립하거나 거래 화면에서 매수하세요</span>
+        {/each}
+      </div>
+      {#if available(0) > 0}<a class="t-micro sub sell0" href="/vault?sell0=1">+0 팔기</a>{/if}
     </div>
 
-    <!-- ④ 강화 무대 -->
-    <div class="stage" bind:this={stageEl} class:burned={stage === 'burned'}>
-      {#key shakeKey}<div class="shaker" style:--amp="{shakeAmp}px" class:go={shakeAmp > 0}>
+    <!-- ③ 강화 무대: 단계 · 확률 · 실패 결과 -->
+    <div class="stage" bind:this={stageEl} class:burned={stage === 'burned' && reveal >= 1} class:cooledst={stage === 'cooled'}>
+      {#key shakeKey}<div class="shaker" style:--amp="{shakeAmp}px" class:go={shakeAmp > 0} class:soft={slow}>
         {#key glitchKey}<div class="glitcher" class:go={glitchKey > 0}>
           <div class="cardwrap" bind:this={cardEl} class:prep={dim} style:--dir={slideDir}>
-            {#if cine && dim}<span class="aura" class:hot={stage === 'tension' || stage === 'wait'} style:--c={energy} style:--s={0.7 + ocStep * 0.1} transition:fade={{ duration: 250 }}></span>{/if}
-            {#key selected + (result?.ok === false ? 'x' : '')}
-              <div class="slide">
-                <CardGlyph level={result && !result.ok ? result.from : showLevel} width={160} {spin} burned={stage === 'burned'} heat={stage === 'tension' || stage === 'wait' ? 1 : 0} shake={stage === 'tension' || stage === 'wait'} />
+            {#if cine && dim}<span class="aura" class:hot={(stage === 'tension' || stage === 'wait') && !slow} style:--c={energy} style:--s={0.7 + ocStep * 0.1} transition:fade={{ duration: 250 }}></span>{/if}
+            {#key showLevel + (result && !result.ok && !result.cooled ? 'x' : '')}
+              <div class="slide" class:swap={stage === 'success' && reveal >= 1}>
+                <CardGlyph level={result && !result.ok && !result.cooled ? result.from : showLevel} width={160} {spin} burned={stage === 'burned' && reveal >= 1} heat={(stage === 'tension' || stage === 'wait') && !slow ? 1 : 0} shake={(stage === 'tension' || stage === 'wait') && !slow} />
               </div>
             {/key}
+            {#if greased}<span class="grease" transition:fade={{ duration: 200 }}></span>{/if}
+            {#if fanOn}<span class="fanbadge" class:fast={stage === 'cooled'} transition:fade={{ duration: 200 }}><ItemIcon id="cooler" size={22} spin={stage !== 'cooled' || reveal < 3} /></span>{/if}
+            {#key coolKey}{#if coolKey && stage === 'cooled' && reveal >= 3}<span class="fanbreak"><ItemIcon id="cooler" size={22} /></span>{/if}{/key}
             {#key waveKey}{#if waveKey && stage === 'success'}<span class="wave" style:--c={gradeColor(selected)}></span>{/if}{/key}
-            {#if stage === 'burned'}<span class="soot"></span>{/if}
-            {#if gradeUp && stage === 'success'}<span class="fill" style:--c={gradeColor(selected)}></span>{/if}
+            {#if stage === 'burned' && reveal >= 1}<span class="soot"></span>{/if}
+            {#if gradeUp && stage === 'success' && reveal >= 2}<span class="fill" style:--c={gradeColor(selected)}></span>{/if}
           </div>
         </div>{/key}
       </div>{/key}
@@ -568,22 +744,31 @@
           <span class="mhz">{won(mhz)} MHz</span>
           <span class="thermo"><i style:transform="scaleY({thermo})" class:hot={thermo > 0.7}></i></span>
         </div>
+      {:else if stage === 'cooled'}
+        <div class="oc num" aria-hidden="true"><span class="thermo cool"><i style:transform="scaleY({thermo})"></i></span></div>
       {/if}
 
       {#if stage === 'success'}
         <div class="res ok">
-          <span class="big">성공!</span>
-          {#if gradeUp}<span class="t-caption" style:color={gradeInk(selected)}>{gradeUp}</span>{/if}
-          {#if selected < 20}<span class="t-caption sub num">다음 +{selected} → +{selected + 1} · 성공 <b class="em {oddsTone(P(selected))}">{Math.round(P(selected) * 100)}%</b> · 비용 <b class="em">{won(COST(selected))} G</b></span>{/if}
+          {#if reveal >= 3}<span class="big">성공! +{selected}</span>{/if}
+          {#if gradeUp && reveal >= 2}<span class="t-caption" style:color={gradeInk(selected)}>{gradeUp}</span>{/if}
+        </div>
+      {:else if stage === 'cooled' && result}
+        <div class="res cool">
+          {#if reveal >= 3}
+            <span class="big">쿨러가 막았어요</span>
+            <span class="t-caption">+{result.from - 1}로 내려갔어요</span>
+          {/if}
         </div>
       {:else if stage === 'burned' && result}
-        <div class="res bad">
-          <span class="big">타버렸어요</span>
-          <span class="t-caption sub">약 {gold(result.lost)} 가치의 카드를 잃었어요</span>
+        <div class="res bad">{#if reveal >= 3}<span class="big">타버렸어요</span>{/if}</div>
+      {:else if dim && slow}
+        <div class="res wait" role="status">
+          <span class="t-caption">서버 결과를 기다리는 중</span>
+          <span class="waitbar"><i></i></span>
+          <span class="t-micro sub">결과는 이미 정해졌고 골드·카드는 안전해요</span>
         </div>
-      {:else if stage === 'wait'}
-        <div class="res"><span class="t-caption sub">결과를 확인하는 중이에요</span></div>
-      {:else if selected >= 0}
+      {:else if selected >= 0 && !dim}
         <div class="info">
           <div class="cur num">
             <span class="lvbox"><span class="t-micro sub">현재 강화</span><b class="lv" style:color={selected < 5 ? null : gradeInk(selected)}>+{selected}</b></span>
@@ -594,10 +779,16 @@
           </div>
           {#if selected < 20}
             <div class="odds num">
-              <span><span class="t-micro sub">성공 확률</span><b class="pct {oddsTone(P(selected))}">{Math.round(P(selected) * 100)}%</b></span>
-              <span><span class="t-micro sub">강화 비용</span><b class="cost">{won(COST(selected))} G</b></span>
+              <span class="pct {oddsTone(pNow)}">
+                성공 {#if useThermal && pNow !== pBase}<s class="sub t-caption">{Math.round(pBase * 100)}%</s> → {/if}<b><Counter value={Math.round(pNow * 100)} />%</b>
+                {#if useThermal}<span class="plus">+{Math.round((pNow - pBase) * 100)}%</span>{/if}
+              </span>
             </div>
-            <div class="t-caption danger">실패하면 카드가 타버려요</div>
+            {#if useCooler}
+              <div class="t-caption failnote cool">실패하면 +{selected - 1}로 내려가요</div>
+            {:else}
+              <div class="t-caption failnote danger">실패하면 카드가 타버려요{scrapDrop(selected) ? ` · 조각 ${scrapDrop(selected)}개` : ''}</div>
+            {/if}
           {:else}
             <div class="t-headline" style="color:color-mix(in srgb, var(--g-myth) 60%, var(--text))">최대 단계 · 거래만 할 수 있어요</div>
           {/if}
@@ -606,57 +797,89 @@
       <div class="sr-only" aria-live="polite">{announce}</div>
     </div>
 
-    <!-- ⑤ 판단 도우미 + 강화 미리보기 (누르기 전에도 확인 창과 같은 내용을 보여 준다) -->
-    {#if selected >= 0 && selected < 20 && !(result && !result.ok) && !dim}
-      <section class="card surface judge t-body" aria-label="강화 미리보기">
-        <div class="between"><span>지금 매도하면 <span class="t-micro sub">(강화 전 가치)</span></span><span class="num" class:bold={sellNow && sellNow === best}>{sellNow ? `약 ${gold(sellNow)}` : '매수 호가가 없어요'}</span></div>
-        <div class="between"><span>성공 후 매도하면 <span class="t-micro sub">(강화 후 가치)</span></span><span class="num">{ifSuccess ? `약 ${gold(ifSuccess)}` : '매수 호가가 없어요'}</span></div>
-        <div class="between">
-          <span>강화의 기대 가치 <Hint text="성공 확률 × 성공했을 때 받을 금액 − 강화 비용. 지금 매도하면 받는 금액과 비교해 보세요. 어느 쪽이 유리한지는 정해 주지 않아요." /></span>
-          <span class="num" class:bold={ev && ev === best}>{ifSuccess ? `약 ${gold(ev)}` : '–'}</span>
-        </div>
-        <div class="between"><span>실패하면</span><span class="danger">카드가 타버려요 (약 {gold(app.tickers[selected]?.valuation ?? 0)})</span></div>
-        <div class="divider"></div>
-        <div class="between">
-          <span class="sub">보유 골드 → 강화 후</span>
-          <span class="num"><b class="em" class:danger={lowGold}>{gold(app.bal?.gold ?? 0)}</b> → <b class="em" class:danger={lowGold}>{lowGold ? '부족' : gold((app.bal?.gold ?? 0) - COST(selected))}</b></span>
-        </div>
+    <!-- ④ 아이템 슬롯 (확률 · 보호) -->
+    {#if selected < 20}
+      <div class="slots" class:faded={dim}>
+        <button class="slot" class:filled={useThermal} class:off={!thermalOk && !useThermal} onclick={() => (useThermal ? null : slotTap('thermal'))} aria-label={useThermal ? `확률 아이템: 그리스 ${needThermal}개 사용` : '확률 아이템 넣기'}>
+          <span class="t-micro sub slab">확률</span>
+          {#if useThermal}
+            <span class="row sin"><ItemIcon id="thermal" size={20} /><span class="t-caption">그리스 {needThermal}개 사용 · 남음 {have.thermal - needThermal}</span></span>
+            <span class="x" role="button" tabindex="0" aria-label="그리스 빼기" onclick={(e) => takeOut('thermal', e)} onkeydown={(e) => e.key === 'Enter' && takeOut('thermal', e)}>✕</span>
+          {:else}
+            <span class="t-caption">+ 확률 아이템</span>
+          {/if}
+        </button>
+        <button class="slot" class:filled={useCooler} class:off={!coolerAllowed} onclick={() => (useCooler ? null : slotTap('cooler'))} aria-label={!coolerAllowed ? `쿨러는 +${COOLER_MIN}부터 쓸 수 있어요` : useCooler ? '보호 아이템: 쿨러 사용' : '보호 아이템 넣기'}>
+          <span class="t-micro sub slab">보호</span>
+          {#if !coolerAllowed}
+            <span class="t-caption sub">−</span>
+          {:else if useCooler}
+            <span class="row sin"><ItemIcon id="cooler" size={20} /><span class="t-caption">쿨러 · 남음 {have.cooler - 1}</span></span>
+            <span class="x" role="button" tabindex="0" aria-label="쿨러 빼기" onclick={(e) => takeOut('cooler', e)} onkeydown={(e) => e.key === 'Enter' && takeOut('cooler', e)}>✕</span>
+          {:else}
+            <span class="t-caption">+ 쿨러</span>
+          {/if}
+        </button>
+      </div>
+      {#if lastUsed && !busy && !useThermal && !useCooler && ((lastUsed.thermal && thermalOk) || (lastUsed.cooler && have.cooler > 0 && coolerAllowed))}
+        <button class="lastbtn t-caption" onclick={putLast}>지난번처럼 넣기 · {lastUsed.thermal ? '그리스' : ''}{lastUsed.thermal && lastUsed.cooler ? ' + ' : ''}{lastUsed.cooler ? '쿨러' : ''}</button>
+      {/if}
+    {/if}
+
+    <!-- ⑤ 판단 카드: 자리를 항상 지킨다 (연출 중에는 내용만 흐리게, 타버린 뒤에는 같은 자리에 요약) -->
+    {#if selected >= 0 && (selected < 20 || result)}
+      <section class="card surface judge t-body" class:faded={dim} aria-label="강화 판단">
+        {#if result && !result.ok && !result.cooled && !busy}
+          <div class="between"><span class="sub">잃은 가치</span><b class="num danger">약 {gold(result.lost)}</b></div>
+          <div class="between"><span class="sub">떨어진 조각</span><span class="num">{#if result.scrap}<span class="row sin"><ItemIcon id="scrap" size={18} /> {result.scrap}개</span>{:else}없음{/if}</span></div>
+          <div class="between"><span class="sub">남은 골드</span><b class="num em">{gold(app.bal?.gold ?? 0)}</b></div>
+        {:else}
+          <div class="between"><span>지금 매도하면</span><span class="num">{sellNow ? `약 ${gold(sellNow)}` : '매수 호가가 없어요'}</span></div>
+          <div class="between"><span>성공 후 매도하면 <Hint text={`기대 가치(성공 확률 × 성공 후 받을 금액 − 강화 비용)는 약 ${gold(ev)}예요. 어느 쪽이 유리한지는 정해 주지 않아요.`} /></span><span class="num">{ifSuccess ? `약 ${gold(ifSuccess)}` : '매수 호가가 없어요'}</span></div>
+          <div class="between"><span>강화 후 골드</span><b class="num em" class:danger={lowGold}>{lowGold ? `부족 (필요 ${gold(COST(selected))})` : gold(goldAfter)}</b></div>
+        {/if}
       </section>
     {/if}
 
-    <!-- ⑥ 주 버튼 -->
-    {#if result && nextActions.primary}
-      <Button onclick={(e) => gate('enhance', e) && primaryAction()} busy={busy} disabled={result.ok && (lowGold || available(selected) < 1)}>{nextActions.primary}</Button>
-    {:else if selected < 20}
-      <Button onclick={(e) => gate('enhance', e) && enhance()} {busy} disabled={!open || selected < 0 || available(selected) < 1 || lowGold}>
-        {#if !open}개장 후에 강화할 수 있어요{:else if lowGold}골드가 부족해요(필요 {won(COST(selected))} G){:else}강화하기 · {won(COST(selected))} G{/if}
-      </Button>
-    {/if}
-
-    <!-- ⑦ 매매 이동 -->
-    <div class="row moves">
-      <Button ghost onclick={() => goto(nextActions.a.href)}>{nextActions.a.text}</Button>
-      {#if nextActions.b}<Button ghost onclick={() => goto(nextActions.b!.href)}>{nextActions.b.text}</Button>{/if}
+    <!-- ⑥ 하단 고정 바: 강화 버튼(비용만) + 매매 이동 -->
+    <div class="actbar" class:ready={readyKey > 0}>
+      {#key readyKey}
+        <div class="mainbtn" class:blink={readyKey > 0}>
+          {#if result && nextActions.primary && !busy}
+            <Button onclick={(e) => gate('enhance', e) && primaryAction()} busy={busy} disabled={(result.ok || result.cooled) && (lowGold || available(selected) < 1)}>{nextActions.primary}</Button>
+          {:else if selected < 20}
+            <Button onclick={(e) => gate('enhance', e) && enhance()} {busy} disabled={!open || selected < 0 || available(selected) < 1 || lowGold}>
+              {#if !open}개장 후에 강화할 수 있어요{:else if lowGold}골드가 부족해요{:else}강화하기 · {won(COST(selected))} G{itemTail}{/if}
+            </Button>
+          {:else}
+            <Button disabled>최대 단계예요</Button>
+          {/if}
+        </div>
+      {/key}
+      <div class="row moves">
+        <Button ghost onclick={() => goto(nextActions.a.href)}>{nextActions.a.text}</Button>
+        {#if nextActions.b}<Button ghost onclick={() => goto(nextActions.b!.href)}>{nextActions.b.text}</Button>{/if}
+      </div>
     </div>
   </div>
 
   {#if wide}
     <aside class="right stack">
       <div class="card">
-        <div class="t-caption sub">+{selected} 카드 · 1시간</div>
-        <LineChart points={chartA} height={120} />
+        <div class="t-caption sub">+{selected} 카드 · 1시간 (1분 봉)</div>
+        {#if prefs.chartV2 === 'line'}<LineChart points={chartA.map((c) => ({ t: c.t, v: c.c }))} height={120} />{:else}<CandleChart candles={chartA} height={120} intervalMs={60_000} />{/if}
       </div>
       {#if selected < 20}
         <div class="card">
-          <div class="t-caption sub">+{selected + 1} 카드 · 1시간</div>
-          <LineChart points={chartB} height={120} />
+          <div class="t-caption sub">+{selected + 1} 카드 · 1시간 (1분 봉)</div>
+          {#if prefs.chartV2 === 'line'}<LineChart points={chartB.map((c) => ({ t: c.t, v: c.c }))} height={120} />{:else}<CandleChart candles={chartB} height={120} intervalMs={60_000} />{/if}
         </div>
       {/if}
       {#if book}
         <div class="card t-caption">
           <div class="sub">호가 (+{selected})</div>
-          {#each book.asks.slice(0, 3).reverse() as [p, q]}<div class="between num"><span class="down">매도 {won(p)}</span><span>{q}</span></div>{/each}
-          {#each book.bids.slice(0, 3) as [p, q]}<div class="between num"><span class="up">매수 {won(p)}</span><span>{q}</span></div>{/each}
+          {#each book.asks.slice(0, 3).reverse() as [p, q]}<div class="between num"><span class="down">{T.sell} {won(p)}</span><span>{q}</span></div>{/each}
+          {#each book.bids.slice(0, 3) as [p, q]}<div class="between num"><span class="up">{T.buy} {won(p)}</span><span>{q}</span></div>{/each}
         </div>
       {/if}
       <div class="card t-caption">
@@ -678,6 +901,36 @@
 {#key flashKey}{#if flashKey}<div class="flash" class:gold={flashGold}></div>{/if}{/key}
 {#key edgeKey}{#if edgeKey}<div class="edge" style:--c={gradeColor(selected)}></div>{/if}{/key}
 {#key raysKey}{#if raysKey}<div class="rays"></div>{/if}{/key}
+{#if scrapFly}
+  {#key scrapFly.id}
+    {#each Array(scrapFly.n) as _, i}
+      <span class="scrapfly" style:--x0="{scrapFly.x}px" style:--y0="{scrapFly.y}px" style:--x1="{scrapFly.tx}px" style:--y1="{scrapFly.ty}px" style:animation-delay="{i * 80}ms"><ItemIcon id="scrap" size={20} /></span>
+    {/each}
+  {/key}
+{/if}
+
+<Sheet open={itemSheet !== null} title="아이템 고르기" onclose={() => (itemSheet = null)}>
+  {#if itemSheet}
+    {@const id = itemSheet}
+    {@const n = have[id]}
+    {@const need = id === 'thermal' ? needThermal : 1}
+    <div class="stack">
+      <div class="row pickitem">
+        <ItemIcon {id} size={36} />
+        <div>
+          <div class="t-headline">{ITEM_NAMES[id]} <span class="t-caption sub">가진 수 {n}개</span></div>
+          <div class="t-caption sub">{id === 'thermal' ? `이번 강화 성공 확률 +5%p (최대 95%) · +${selected}에서는 ${need}개를 써요` : '실패해도 타지 않고 한 단계 내려가요 · 1개를 써요'}</div>
+        </div>
+      </div>
+      {#if n >= need}
+        <Button onclick={() => putIn(id)}>넣기 · {ITEM_SHORT[id]} {need}개</Button>
+      {:else}
+        <div class="t-caption sub">{n ? `${need - n}개가 모자라요` : '가진 게 없어요'}</div>
+        <Button ghost onclick={() => goto('/vault?tab=items')}>보관함에서 얻기</Button>
+      {/if}
+    </div>
+  {/if}
+</Sheet>
 
 <Sheet open={captchaQ !== null} title="사람인지 확인할게요" onclose={() => (captchaQ = null)}>
   <div class="stack">
@@ -688,26 +941,25 @@
   </div>
 </Sheet>
 
+<!-- +10 이상 확인 창: 잃을 수 있는 가치와 아이템 상태만 -->
 <Modal
   bind:open={askOpen}
   title="+{askLevel} → +{askLevel + 1} 강화할까요?"
-  tone={askLevel >= 15 ? 'danger' : 'warn'}
+  tone={askLevel >= 15 && !useCooler ? 'danger' : 'warn'}
   confirmText="강화할게요 · {won(COST(askLevel))} G"
-  confirmKind={askLevel >= 15 ? 'danger' : 'accent'}
+  confirmKind={askLevel >= 15 && !useCooler ? 'danger' : 'accent'}
   onconfirm={() => enhance(true)}
 >
   <div class="ask-odds">
-    <div><span class="sub t-caption">성공 확률</span><b class="t-title num {oddsTone(P(askLevel))}">{Math.round(P(askLevel) * 100)}%</b></div>
-    <div><span class="sub t-caption">강화 비용</span><b class="t-title num">{won(COST(askLevel))} G</b></div>
+    <div><span class="sub t-caption">성공 확률</span><b class="t-title num {oddsTone(pNow)}">{Math.round(pNow * 100)}%</b>{#if useThermal}<span class="t-micro sub">그리스 {needThermal}개로 +{Math.round((pNow - pBase) * 100)}%p</span>{/if}</div>
+    <div><span class="sub t-caption">실패하면</span>{#if useCooler}<b class="t-headline cool">+{askLevel - 1}로 내려가요</b>{:else}<b class="t-headline danger">카드가 타버려요</b>{/if}</div>
   </div>
   <div class="card surface ask-sum">
-    <div class="between"><span class="sub">실패하면</span><span class="danger">카드가 타버려요 (약 {gold(app.tickers[askLevel]?.valuation ?? 0)} 가치)</span></div>
-    <div class="between"><span class="sub">지금 매도하면</span><span class="num">{sellNow ? `약 ${gold(sellNow)}` : '매수 호가가 없어요'}</span></div>
-    <div class="between"><span class="sub">성공 후 매도하면</span><span class="num">{ifSuccess ? `약 ${gold(ifSuccess)}` : '매수 호가가 없어요'}</span></div>
-    <div class="between"><span class="sub">강화의 기대 가치</span><span class="num">{ifSuccess ? `약 ${gold(ev)}` : '–'}</span></div>
-    <div class="between"><span class="sub">강화 뒤 남는 골드</span><b class="num em" class:danger={(app.bal?.gold ?? 0) - COST(askLevel) < COST(Math.min(askLevel + 1, 19))}>{gold((app.bal?.gold ?? 0) - COST(askLevel))}</b></div>
+    <div class="between"><span class="sub">잃을 수 있는 가치</span><b class="num danger">약 {gold(useCooler ? Math.max(0, (app.tickers[askLevel]?.valuation ?? 0) - (app.tickers[askLevel - 1]?.valuation ?? 0)) : (app.tickers[askLevel]?.valuation ?? 0))}</b></div>
+    <div class="between"><span class="sub">넣은 아이템</span><span>{useThermal || useCooler ? `${useThermal ? `그리스 ${needThermal}개` : ''}${useThermal && useCooler ? ' · ' : ''}${useCooler ? '쿨러 1개' : ''}` : '없음'}</span></div>
   </div>
-  <p class="t-caption danger">+{HIGH} 이상은 비싼 카드라 매번 확인해요.</p>
+  {#if !useCooler && askLevel >= COOLER_MIN}<p class="t-caption cool">쿨러가 있으면 타지 않아요 (보유 {have.cooler}개)</p>{/if}
+  <p class="t-caption sub">+{HIGH} 이상은 비싼 카드라 매번 확인해요.</p>
 </Modal>
 
 <style>
@@ -748,14 +1000,22 @@
   .ws > .left > :not(.stage) {
     transition: opacity 0.25s;
   }
-  .ws.dim > .left > :not(.stage) {
-    opacity: 0.4;
+  .ws.dim > .left > :not(.stage):not(.actbar) {
+    opacity: 0.3;
     pointer-events: none;
   }
-  .power {
+  /* ① 전력 + 조립: 한 줄 48px */
+  .powerrow {
     display: flex;
     align-items: center;
     gap: 10px;
+    height: 48px;
+  }
+  .powerrow .cells {
+    max-width: 200px;
+  }
+  .ptime {
+    min-width: 34px;
   }
   .bolt {
     color: var(--power);
@@ -783,7 +1043,11 @@
   }
   .assemble {
     position: relative;
-    height: 64px;
+    flex: 1;
+    min-width: 140px;
+    height: 48px;
+    padding: 0 12px;
+    gap: 6px;
     border-radius: var(--r-btn);
     background: var(--surface);
     font-weight: 600;
@@ -794,6 +1058,16 @@
     -webkit-user-select: none;
     touch-action: none;
     -webkit-touch-callout: none;
+  }
+  .assemble.locked {
+    color: var(--text-sub);
+    pointer-events: none;
+  }
+  .assemble.locked .ring {
+    display: none;
+  }
+  .alabel {
+    white-space: nowrap;
   }
   .assemble:disabled {
     color: var(--text-sub);
@@ -900,16 +1174,10 @@
     margin-right: 0;
     padding-right: 0;
   }
-  .goldbox {
+  .sell0 {
     flex: none;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    line-height: 1.2;
+    text-decoration: underline;
     white-space: nowrap;
-  }
-  .goldbox b {
-    font-size: 16px;
   }
   .picks .chip {
     height: 34px;
@@ -1328,5 +1596,202 @@
     padding: 0 14px;
     font-size: 17px;
     background: var(--bg);
+  }
+  /* ③ 무대 보조: 그리스 막 · 쿨러 팬 · 대기 안내 */
+  .grease {
+    position: absolute;
+    inset: -6px;
+    border-radius: 16px;
+    pointer-events: none;
+    background: linear-gradient(115deg, transparent 20%, color-mix(in srgb, var(--i-thermal) 40%, transparent) 45%, transparent 70%);
+    background-size: 250% 100%;
+    mix-blend-mode: screen;
+    animation: film 1.4s linear infinite;
+  }
+  @keyframes film {
+    from { background-position: 120% 0; }
+    to { background-position: -120% 0; }
+  }
+  .fanbadge,
+  .fanbreak {
+    position: absolute;
+    right: -18px;
+    top: -6px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--i-cooler);
+    background: var(--surface);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--i-cooler) 40%, transparent);
+  }
+  .fanbadge.fast {
+    box-shadow: 0 0 18px 2px color-mix(in srgb, var(--i-cooler) 60%, transparent);
+  }
+  .fanbreak {
+    animation: fanbreak 0.6s ease-in forwards;
+  }
+  @keyframes fanbreak {
+    to { transform: translateY(30px) rotate(40deg); opacity: 0; }
+  }
+  .stage.cooledst .cardwrap {
+    filter: drop-shadow(0 0 14px color-mix(in srgb, var(--i-cooler) 55%, transparent));
+  }
+  .thermo.cool i {
+    background: var(--i-cooler);
+  }
+  .res.cool .big {
+    color: var(--i-cooler);
+  }
+  .cool {
+    color: color-mix(in srgb, var(--i-cooler) 75%, var(--text));
+  }
+  .failnote.danger {
+    color: var(--danger);
+  }
+  .odds .plus {
+    font-size: 13px;
+    line-height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    color: #fff;
+    background: var(--i-thermal);
+    animation: pop 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .odds .pct {
+    flex-direction: row !important;
+    gap: 6px;
+    align-items: baseline !important;
+  }
+  .res.wait {
+    gap: 6px;
+  }
+  .waitbar {
+    width: 160px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .waitbar i {
+    display: block;
+    height: 100%;
+    width: 40%;
+    background: var(--accent);
+    animation: waitbar 1.2s ease-in-out infinite;
+  }
+  @keyframes waitbar {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(250%); }
+  }
+  .shaker.soft {
+    animation: none;
+  }
+  /* ④ 아이템 슬롯 */
+  .slots {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .slot {
+    position: relative;
+    min-height: 56px;
+    padding: 6px 12px;
+    border-radius: 12px;
+    border: 1.5px dashed var(--line);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    text-align: left;
+    color: var(--text-sub);
+  }
+  .slot.filled {
+    border-style: solid;
+    border-color: var(--accent);
+    color: var(--text);
+    background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  }
+  .slot.off {
+    opacity: 0.55;
+  }
+  .slab {
+    line-height: 1;
+  }
+  .sin {
+    gap: 6px;
+  }
+  .slot .x {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--text-sub);
+    cursor: pointer;
+  }
+  .lastbtn {
+    align-self: flex-start;
+    color: var(--accent);
+    text-decoration: underline;
+    margin-top: -6px;
+  }
+  .faded {
+    transition: opacity 0.25s;
+  }
+  .pickitem {
+    gap: 12px;
+    align-items: flex-start;
+  }
+  /* ⑤ 판단 카드 자리 고정 */
+  .judge {
+    min-height: 104px;
+  }
+  .danger {
+    color: var(--danger);
+  }
+  /* ⑥ 하단 고정 바 (본문 칸 안, 탭바 위) */
+  .actbar {
+    position: sticky;
+    bottom: calc(var(--nav-b) + var(--safe-b));
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 0 12px;
+    min-height: 112px;
+    background: linear-gradient(to bottom, transparent, var(--bg) 14px);
+  }
+  .moves {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .mainbtn.blink :global(button) {
+    animation: ready 0.5s ease-out;
+  }
+  @keyframes ready {
+    40% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); }
+  }
+  .scrapfly {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 80;
+    pointer-events: none;
+    color: var(--i-scrap);
+    animation: scrapfly 0.7s cubic-bezier(0.5, 0, 0.7, 1) both;
+  }
+  @keyframes scrapfly {
+    from { transform: translate(var(--x0), var(--y0)) scale(1); opacity: 1; }
+    70% { opacity: 1; }
+    to { transform: translate(var(--x1), var(--y1)) scale(0.5); opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .grease, .waitbar i, .scrapfly, .fanbreak { animation: none; }
   }
 </style>

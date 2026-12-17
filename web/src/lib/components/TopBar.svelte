@@ -33,6 +33,7 @@
 </script>
 
 <header class="top" class:scrolled>
+  <div class="inner">
   <div class="clock num {clock.tone}" class:off={!app.connected}>
     <Icon name="clock" size={14} />
     <span>{clock.text}</span>
@@ -44,6 +45,7 @@
       {#key app.goldDelta.id}<span class="delta">+{won(app.goldDelta.amount)} G</span>{/key}
     {/if}
   </button>
+  </div>
 </header>
 
 <style>
@@ -51,14 +53,20 @@
     position: sticky;
     top: 0;
     z-index: 40;
-    height: calc(44px + var(--safe-t));
+    height: calc(var(--top-h) + var(--safe-t));
     padding: var(--safe-t) var(--pad) 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     background: var(--bg);
     border-bottom: 1px solid transparent;
     transition: border-color var(--quick);
+  }
+  /* 상단 바 내용은 본문과 같은 열에 정렬 (D10) */
+  .inner {
+    height: 100%;
+    max-width: var(--col-max);
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
   }
   .top.scrolled {
     border-color: var(--line);

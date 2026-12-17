@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { api, ApiError, newKey } from '$lib/api';
   import { app, available, holding, serverNow, toast, cancelFrozen } from '$lib/state.svelte';
-  import { gold, won, pct, dir, clock, mss, gradeOf, gradeColor, stepTick, roundTick, tickSize, oddsTone } from '$lib/format';
+  import { gold, won, dir, clock, mss, gradeOf, stepTick, roundTick, tickSize, oddsTone, chg, T } from '$lib/format';
   import { prefs, savePrefs } from '$lib/settings.svelte';
   import { haptic } from '$lib/haptics';
   import { on } from '$lib/live';
@@ -26,6 +26,24 @@
   const vi = $derived(t && t.viUntil > now ? t.viUntil - now : 0);
   const ph = $derived(app.event?.phase ?? 'lobby');
   const canMarket = $derived(ph === 'open' && !vi && !t?.halted);
+  // 폭 1024 이상: 하단 버튼·바텀시트 대신 오른쪽에 항상 열린 주문 패널 (D1·D9)
+  let wide = $state(false);
+  let narrowText = $state(false);
+  $effect(() => {
+    const mq = matchMedia('(min-width: 1024px)');
+    const mq2 = matchMedia('(max-width: 399px)');
+    const on = () => {
+      wide = mq.matches;
+      narrowText = mq2.matches;
+    };
+    on();
+    mq.addEventListener('change', on);
+    mq2.addEventListener('change', on);
+    return () => {
+      mq.removeEventListener('change', on);
+      mq2.removeEventListener('change', on);
+    };
+  });
 
   // ── 차트 ──
   type Range = '10m' | '1h' | '6h';
@@ -45,7 +63,7 @@
   }
   let chartNow = $state(0);
   function setChart(c: 'candle' | 'line') {
-    prefs.chart = c;
+    prefs.chartV2 = c;
     savePrefs();
   }
   const points = $derived(candles.map((c) => ({ t: c.t, v: c.c })));
@@ -121,7 +139,17 @@
     qty = 1;
     tif = 'end';
     bigOpen = false;
-    sheet = true;
+    // 넓은 화면에서는 시트를 열지 않고 패널의 값만 채운다
+    if (!wide) sheet = true;
+  }
+  // 종목이 바뀌면 패널 가격도 새 종목 기준으로
+  $effect(() => {
+    void level;
+    if (wide && t) price = roundTick((side === 'buy' ? t.ask || t.price : t.bid || t.price) || 1);
+  });
+  function setSide(s: 'buy' | 'sell') {
+    side = s;
+    if (t && type === 'limit') price = roundTick((s === 'buy' ? t.ask || t.price : t.bid || t.price) || 1);
   }
   onMount(() => {
     const s = page.url.searchParams.get('sheet');
@@ -129,7 +157,7 @@
   });
 
   $effect(() => {
-    if (!sheet || type !== 'market') return;
+    if ((!sheet && !wide) || type !== 'market') return;
     void qty, side, level;
     if (qTimer) clearTimeout(qTimer);
     qTimer = setTimeout(() => {
@@ -188,6 +216,7 @@
       else if (o.status === 'open') toast(`${gold(o.price)}에 지정가 주문을 냈어요`, 'success');
       else toast('맞는 상대가 없어서 체결되지 않았어요');
       sheet = false;
+      qty = 1;
       loadMine().catch(() => {});
     } catch (e) {
       toast(e instanceof ApiError ? e.message : '주문하지 못했어요', 'error');
@@ -211,6 +240,7 @@
   const frozen = $derived((app.now, cancelFrozen()));
 </script>
 
+<div class="layout" class:wide>
 <div class="page stack detail">
   <h1 class="sr-only">+{level} 카드 시세</h1>
   <header class="between top">
@@ -229,9 +259,9 @@
         {:else}
           <div class="t-display num"><Price price={t.price} flash={t.flash} flashKey={t.flashAt} muted={t.noTrade} /></div>
         {/if}
-        <div class="t-caption num {dir(t.changePct)}">
-          {t.changePct > 0 ? '▲' : t.changePct < 0 ? '▼' : '–'} {pct(t.changePct)}
-          <span class="sub">{t.price === t.ref ? `기준가 ${won(t.ref)} G와 같아요` : `기준가 ${won(t.ref)} G보다 ${won(Math.abs(t.price - t.ref))} G ${t.price > t.ref ? '올랐어요' : '내렸어요'}`}</span>
+        <div class="t-caption num {dir(t.changePct)} keep">
+          {chg(t.changePct)}
+          <span class="sub">{#if narrowText}{t.price === t.ref ? '기준가와 같아요' : `기준가보다 ${t.price > t.ref ? '+' : '−'}${won(Math.abs(t.price - t.ref))} G`}{:else}{t.price === t.ref ? `기준가 ${won(t.ref)} G와 같아요` : `기준가 ${won(t.ref)} G보다 ${won(Math.abs(t.price - t.ref))} G ${t.price > t.ref ? '올랐어요' : '내렸어요'}`}{/if}</span>
         </div>
         {#if prefs.expert}<div class="t-micro sub num">이번 시간 고가 {won(t.high)} · 저가 {won(t.low)} · 누적 거래량 {won(t.volume)}장</div>{/if}
         <div class="t-micro sub num">가격 제한 범위 {won(t.bandLo)} ~ {won(t.bandHi)} G <Hint text="기준가의 ±30% 안에서만 거래할 수 있어요. 기준가는 매시 정각에 새로 정해져요." /></div>
@@ -249,16 +279,26 @@
         {/each}
       </div>
       <div class="seg small" role="group" aria-label="그래프 모양">
-        <button class:on={prefs.chart !== 'line'} onclick={() => setChart('candle')}>봉</button>
-        <button class:on={prefs.chart === 'line'} onclick={() => setChart('line')}>선</button>
+        <button class:on={prefs.chartV2 !== 'line'} onclick={() => setChart('candle')}>봉</button>
+        <button class:on={prefs.chartV2 === 'line'} onclick={() => setChart('line')}>선</button>
       </div>
     </div>
-    {#if prefs.chart !== 'line'}
-      <CandleChart {candles} height={220} intervalMs={IV[range].step} now={chartNow} markers={fillMarks} />
-    {:else}
-      <LineChart {points} height={200} markers={fillMarks} showAxis />
-    {/if}
+    {#key level}
+      <div class="xfade">
+        {#if prefs.chartV2 !== 'line'}
+          <CandleChart {candles} height={220} intervalMs={IV[range].step} now={chartNow} markers={fillMarks} />
+        {:else}
+          <LineChart {points} height={200} markers={fillMarks} showAxis />
+        {/if}
+      </div>
+    {/key}
   </section>
+  {#if held < 1 && P}
+    <section class="card enh t-caption between">
+      <span class="sub">+{level} → +{level + 1} 강화 · 성공 <b class="em {oddsTone(P.p)}">{Math.round(P.p * 100)}%</b> · 비용 <b class="em">{won(P.cost)} G</b></span>
+      <a class="link" href="/workshop?level={level}">강화하러 가기 ›</a>
+    </section>
+  {/if}
 
   {#if held > 0}
     <section class="card mine t-body">
@@ -268,7 +308,12 @@
       {#if sellAll}
         <div class="between"><span class="sub">지금 매도하면</span><span class="num">약 {gold(sellAll)}{#if avgCost}<span class="t-caption {dir(sellAll - avgCost * held)}"> ({sellAll - avgCost * held >= 0 ? '+' : '−'}{won(Math.abs(sellAll - avgCost * held))} G)</span>{/if}</span></div>
       {/if}
-      {#if level < 20}<a class="t-caption link" href="/workshop?level={level}">이 카드 강화하기 ›</a>{/if}
+      {#if P}
+        <div class="between t-caption enh">
+          <span class="sub">+{level} → +{level + 1} 강화 · 성공 <b class="em {oddsTone(P.p)}">{Math.round(P.p * 100)}%</b> · 비용 <b class="em">{won(P.cost)} G</b></span>
+          <a class="link" href="/workshop?level={level}">강화하러 가기 ›</a>
+        </div>
+      {/if}
     </section>
   {/if}
 
@@ -322,24 +367,47 @@
     </section>
   </div>
 
-  {#if P}
-    <section class="card t-caption sub">
-      +{level} → +{level + 1} 강화: 성공 <b class="em {oddsTone(P.p)}">{Math.round(P.p * 100)}%</b> · 비용 <b class="em">{won(P.cost)} G</b>
-    </section>
+  {#if !wide}
+    <!-- 본문 열 안에서 하단 탭 위에 붙는 버튼 바 (D2): 본문 폭에 맞고 내용을 가리지 않는다 -->
+    <div class="actions">
+      <Button kind="up" onclick={() => openSheet('buy')} disabled={ph === 'closed'}>{T.buy}</Button>
+      <Button kind="down" onclick={() => openSheet('sell')} disabled={ph === 'closed' || available(level) < 1}>{available(level) < 1 && ph !== 'closed' ? '가진 카드가 없어요' : T.sell}</Button>
+    </div>
   {/if}
-  <div class="spacer"></div>
 </div>
 
-<div class="actions">
-  <Button kind="up" onclick={() => openSheet('buy')} disabled={ph === 'closed'}>매수</Button>
-  <Button kind="down" onclick={() => openSheet('sell')} disabled={ph === 'closed' || available(level) < 1}>{available(level) < 1 && ph !== 'closed' ? '가진 카드가 없어요' : '매도'}</Button>
+{#if wide}
+  <aside class="panel card" aria-label="주문">
+    <div class="t-headline">+{level} 카드 주문</div>
+    {#if ph === 'closed'}
+      <div class="t-caption sub">이벤트가 끝나 주문할 수 없어요</div>
+    {:else}
+      {@render formBody()}
+      {@render submitBtn()}
+    {/if}
+  </aside>
+{/if}
 </div>
 
-<Sheet bind:open={sheet} title="+{level} 카드 {side === 'buy' ? '매수' : '매도'}">
+<Sheet bind:open={sheet} title="+{level} 카드 {side === 'buy' ? T.buy : T.sell}">
+  {@render formBody()}
+  {#snippet footer()}
+    <div class="between t-body foottotal"><span class="sub">{side === 'buy' ? '내는 금액' : '받는 금액'}</span><b class="num">{totalNow > 0 ? gold(totalNow) : '–'}</b></div>
+    {@render submitBtn()}
+  {/snippet}
+</Sheet>
+
+{#snippet submitBtn()}
+  <Button kind={side === 'buy' ? 'up' : 'down'} busy={submitting} disabled={invalid} onclick={(e) => gate('order', e) && submit()}>
+    {ph === 'closing' ? '마감가로 지정가 주문' : `${qty}장 ${type === 'market' ? T.market : T.limit} ${side === 'buy' ? T.buy : T.sell}`}{totalNow > 0 ? ` · ${gold(totalNow)}` : ''}
+  </Button>
+{/snippet}
+
+{#snippet formBody()}
   <div class="stack os">
     <div class="seg">
-      <button class:on={side === 'buy'} onclick={() => (side = 'buy')}>매수</button>
-      <button class:on={side === 'sell'} onclick={() => (side = 'sell')}>매도</button>
+      <button class:on={side === 'buy'} onclick={() => setSide('buy')}>{T.buy}</button>
+      <button class:on={side === 'sell'} onclick={() => setSide('sell')}>{T.sell}</button>
     </div>
     <div class="seg">
       <button class:on={type === 'market'} disabled={!canMarket} onclick={() => (type = 'market')}>시장가</button>
@@ -411,11 +479,8 @@
     </div>
 
     {#if big && !invalid}<div class="t-caption warnc">{bigGold ? `쓸 수 있는 골드의 ${Math.round(goldRatio * 100)}%를 쓰는 주문이에요.` : `지금 가격보다 ${Math.round(worse * 100)}% ${side === 'buy' ? '비싸게 매수' : '싸게 매도'}하는 주문이에요.`} 주문 전에 한 번 더 확인할게요.</div>{/if}
-    <Button kind={side === 'buy' ? 'up' : 'down'} busy={submitting} disabled={invalid} onclick={(e) => gate('order', e) && submit()}>
-      {ph === 'closing' ? '마감가로 지정가 주문' : `${qty}장 ${type === 'market' ? '시장가' : '지정가'} ${side === 'buy' ? '매수' : '매도'}`}{totalNow > 0 ? ` · ${gold(totalNow)}` : ''}
-    </Button>
   </div>
-</Sheet>
+{/snippet}
 
 <Modal
   bind:open={bigOpen}
@@ -453,8 +518,48 @@
     gap: 6px;
     padding: 12px;
   }
+  .layout.wide {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (min-width: 1280px) {
+    .layout.wide {
+      grid-template-columns: minmax(0, 1fr) 360px;
+    }
+  }
+  /* 스크롤해도 상단 바 밑에 붙어 있는 주문 패널 */
+  .panel {
+    position: sticky;
+    top: calc(var(--top-h) + var(--safe-t) + 8px);
+    margin-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: calc(100dvh - var(--top-h) - 32px);
+    overflow: auto;
+  }
   .detail {
-    padding-bottom: 96px;
+    padding-bottom: 0;
+  }
+  .keep {
+    word-break: keep-all;
+  }
+  .enh {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .foottotal {
+    margin-bottom: 8px;
+  }
+  .xfade {
+    animation: xf 180ms ease-out;
+  }
+  @keyframes xf {
+    from {
+      opacity: 0.3;
+    }
   }
   .top {
     position: sticky;
@@ -547,27 +652,18 @@
   .tr {
     padding: 3px 0;
   }
-  .spacer {
-    height: 20px;
-  }
   .actions {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: calc(56px + var(--safe-b));
+    position: sticky;
+    bottom: calc(var(--nav-b) + var(--safe-b));
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
-    padding: 8px 16px;
-    background: linear-gradient(transparent, var(--bg) 30%);
+    padding: 8px 0;
+    margin: 0 calc(-1 * var(--pad));
+    padding-inline: var(--pad);
+    background: var(--bg);
+    border-top: 1px solid var(--line);
     z-index: 20;
-  }
-  @media (min-width: 1024px) {
-    .actions {
-      left: 220px;
-      bottom: 0;
-      max-width: 720px;
-    }
   }
   .field {
     display: flex;

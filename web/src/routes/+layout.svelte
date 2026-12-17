@@ -14,10 +14,14 @@
   import Nav from '$lib/components/Nav.svelte';
   import Overlays from '$lib/components/Overlays.svelte';
   import MacroGuard from '$lib/components/MacroGuard.svelte';
+  import SuspendedScreen from '$lib/components/SuspendedScreen.svelte';
+  import HourBox from '$lib/components/HourBox.svelte';
 
   let { children } = $props();
   let scrolled = $state(false);
   const path = $derived(page.url.pathname);
+  // 같은 화면 종류(예: 거래 상세 +7 → +8) 안에서는 다시 그리지 않고 데이터만 바꾼다 (A6)
+  const routeKey = $derived(page.route.id ?? path);
   // 운영자 화면은 참가자 세션·하단 탭·단계별 자동 이동과 무관하게 따로 돈다
   const isAdmin = $derived(path === '/admin' || path.startsWith('/admin/'));
   const bare = $derived(path.startsWith('/login') || path.startsWith('/result') || path.startsWith('/lobby'));
@@ -43,7 +47,7 @@
   });
 
   function route() {
-    if (!app.ready || isAdmin) return;
+    if (!app.ready || isAdmin || app.suspended) return;
     const ph = app.event?.phase;
     if (!app.authed) {
       if (!path.startsWith('/login')) goto('/login', { replaceState: true });
@@ -123,7 +127,7 @@
     {#if !bare}<TopBar {scrolled} />{/if}
     {#if app.event?.halted}<div class="halt t-caption">시장 점검 중이에요 · 잠시만 기다려 주세요</div>{/if}
     <main class="main" class:withnav={!bare}>
-      {#key path}
+      {#key routeKey}
         <div class="view" class:subpage={isSub}>{#if app.authed || path.startsWith('/login') || path.startsWith('/verify')}{@render children()}{/if}</div>
       {/key}
     </main>
@@ -131,7 +135,9 @@
   </div>
   <Overlays />
   <MacroGuard />
+  {#if app.authed && !bare}<HourBox />{/if}
 {/if}
+{#if app.suspended && !isAdmin}<SuspendedScreen />{/if}
 
 <style>
   .splash {
@@ -140,8 +146,15 @@
     align-items: center;
     justify-content: center;
   }
+  .shell:not(.bare) {
+    padding-left: var(--nav-w);
+  }
+  .main {
+    max-width: var(--col-max);
+    margin: 0 auto;
+  }
   .main.withnav {
-    padding-bottom: calc(72px + var(--safe-b));
+    padding-bottom: calc(var(--nav-b) + 16px + var(--safe-b));
   }
   .view {
     animation: fadein 0.12s ease-out;
@@ -166,7 +179,7 @@
   }
   .halt {
     position: sticky;
-    top: calc(44px + var(--safe-t));
+    top: calc(var(--top-h) + var(--safe-t));
     z-index: 38;
     background: var(--warn);
     color: var(--on-warn);
@@ -174,20 +187,9 @@
     padding: 6px;
     font-weight: 600;
   }
-  @media (min-width: 600px) and (max-width: 1023px) {
-    .main {
-      max-width: 560px;
-      margin: 0 auto;
-    }
-  }
   @media (min-width: 1024px) {
-    .shell:not(.bare) {
-      padding-left: 220px;
-    }
     .main.withnav {
       padding-bottom: 24px;
-      max-width: 1200px;
-      margin: 0 auto;
     }
   }
 </style>

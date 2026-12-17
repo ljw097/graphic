@@ -14,7 +14,8 @@ export interface Prefs {
   theme: 'auto' | 'light' | 'dark';
   updown: 'red' | 'green';
   expert: boolean;
-  chart: 'candle' | 'line';
+  /** 가격 차트 (봉 기본). 키를 바꿔 이번 이벤트는 모두 봉으로 시작한다 */
+  chartV2: 'candle' | 'line';
   saver: boolean;
   favorites: number[];
   marketHint: boolean;
@@ -33,7 +34,7 @@ const DEFAULTS: Prefs = {
   theme: 'auto',
   updown: 'red',
   expert: false,
-  chart: 'candle',
+  chartV2: 'candle',
   saver: false,
   favorites: [],
   marketHint: true,
