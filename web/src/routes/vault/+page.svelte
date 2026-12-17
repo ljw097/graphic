@@ -10,8 +10,52 @@
   import Button from '$lib/components/Button.svelte';
   import Sheet from '$lib/components/Sheet.svelte';
   import Hint from '$lib/components/Hint.svelte';
+  import ItemIcon from '$lib/components/ItemIcon.svelte';
+  import { page } from '$app/state';
+  import { ITEM_NAMES, ITEM_SHORT, ITEM_KIND, type ItemId } from '$lib/format';
+  import { setBalance } from '$lib/state.svelte';
 
-  let tab = $state<'cards' | 'logs' | 'dealer'>('cards');
+  // 탭: 내 카드 · 아이템 · 강화 기록 (매입상은 +0 카드 시트 안으로 옮겼다)
+  let tab = $state<'cards' | 'items' | 'logs'>('cards');
+  type ItemRule = { id: ItemId; name: string; effect: string; label: string; price: number; buyLimit: number; holdLimit: number; minLevel: number; maxLevel: number; craft: number | null };
+  let shop = $state<{ rules: { items: ItemRule[] }; have: Record<ItemId, number>; buyLeft: { thermal: number }; paused: { shop: boolean; craft: boolean; box: boolean }; phase: string } | null>(null);
+  let itemPick = $state<ItemRule | null>(null);
+  let itemBusy = $state(false);
+  let buyQty = $state(1);
+  let sucking = $state(0);
+  async function loadItems() {
+    shop = await api('/items');
+  }
+  const rule = (id: ItemId) => shop?.rules.items.find((r) => r.id === id);
+  const have = (id: ItemId) => shop?.have[id] ?? app.bal?.items?.[id] ?? 0;
+  async function buy(id: ItemId, qty: number) {
+    itemBusy = true;
+    try {
+      const r = await api('/items/buy', { method: 'POST', body: { item: id, qty }, key: true });
+      if (r.balance) setBalance(r.balance);
+      toast(`${ITEM_NAMES[id]} ${qty}개를 샀어요 · −${gold(r.gold)}`, 'success');
+      await loadItems();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : '사지 못했어요', 'error');
+    } finally {
+      itemBusy = false;
+    }
+  }
+  async function craft(id: ItemId) {
+    itemBusy = true;
+    try {
+      const r = await api('/items/craft', { method: 'POST', body: { item: id, qty: 1 }, key: true });
+      sucking = Date.now();
+      setTimeout(() => (sucking = 0), 400);
+      if (r.balance) setBalance(r.balance);
+      toast(`${ITEM_NAMES[id]} 1개를 만들었어요`, 'success');
+      await loadItems();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : '만들지 못했어요', 'error');
+    } finally {
+      itemBusy = false;
+    }
+  }
   let inv = $state<{ items: any[]; total: number; dealerLeft: number; dealerPrice: number; dealerLimit?: number } | null>(null);
   let logs = $state<any[]>([]);
   let logsNext = $state<number | null>(null);
@@ -30,7 +74,18 @@
     logsNext = r.next;
   }
   onMount(() => {
-    loadInv().catch(() => {});
+    app.vaultBadge = null;
+    const q = page.url.searchParams;
+    if (q.get('tab') === 'items') tab = 'items';
+    if (q.get('tab') === 'logs') tab = 'logs';
+    loadInv()
+      .then(() => {
+        if (q.has('sell0')) {
+          const z = inv?.items.find((x) => x.level === 0);
+          if (z) open(z);
+        }
+      })
+      .catch(() => {});
     let t: ReturnType<typeof setTimeout> | null = null;
     const off = on('user.balance', () => {
       if (t) clearTimeout(t);
@@ -40,10 +95,12 @@
   });
   $effect(() => {
     if (tab === 'logs') loadLogs().catch(() => {});
+    if (tab === 'items') loadItems().catch(() => {});
   });
 
   const closed = $derived(app.event?.phase === 'closed');
   const ok = $derived(logs.filter((l) => l.result === 'success').length);
+  const cooledN = $derived(logs.filter((l) => l.result === 'cooled').length);
 
   function open(it: any) {
     picked = it;
@@ -78,8 +135,8 @@
   <h1 class="t-title">보관함</h1>
   <div class="seg">
     <button class:on={tab === 'cards'} onclick={() => (tab = 'cards')}>내 카드</button>
+    <button class:on={tab === 'items'} onclick={() => (tab = 'items')}>아이템</button>
     <button class:on={tab === 'logs'} onclick={() => (tab = 'logs')}>강화 기록</button>
-    <button class:on={tab === 'dealer'} onclick={() => (tab = 'dealer')}>매입상</button>
   </div>
 
   {#if tab === 'cards'}
@@ -104,29 +161,62 @@
     {:else}
       <div class="grid">{#each Array(6) as _}<div class="cell skeleton" style="height:150px"></div>{/each}</div>
     {/if}
-  {:else if tab === 'dealer'}
-    {#if inv}
-      <div class="card dealer stack">
-        <div class="between">
-          <span><b>중고 매입상</b> <Hint text="+0 카드를 한 장에 {inv.dealerPrice} G에 언제든 사 줘요. 이벤트 동안 {limit}장까지 팔 수 있어요." /></span>
-          <span class="t-caption sub num">{won(limit - inv.dealerLeft)}/{won(limit)}장</span>
-        </div>
-        <span class="prog"><i style="width:{((limit - inv.dealerLeft) / limit) * 100}%"></i></span>
-        <div class="between t-body"><span class="sub">+0 카드 1장</span><b class="num">{gold(inv.dealerPrice)}</b></div>
-        <div class="between t-body"><span class="sub">가진 +0 카드</span><span class="num">{won(zero)}장</span></div>
-        <Button disabled={!canDealer} onclick={openDealer}>매입상에 팔기</Button>
-        {#if app.event?.phase !== 'open'}<div class="t-caption sub">거래 시간에만 팔 수 있어요.</div>{/if}
+  {:else if tab === 'items'}
+    {#if shop}
+      <div class="igrid">
+        {#each shop.rules.items as r (r.id)}
+          <button class="cell card icell" class:suck={sucking && r.id !== 'scrap'} onclick={() => { itemPick = r; buyQty = 1; }}>
+            <ItemIcon id={r.id} size={40} />
+            <span class="t-caption">{ITEM_SHORT[r.id]}</span>
+            {#key shop.have[r.id]}<b class="num bump">{shop.have[r.id]}{r.holdLimit ? `/${r.holdLimit}` : ''}</b>{/key}
+            <span class="t-micro sub">{r.label}</span>
+          </button>
+        {/each}
       </div>
+
+      <div class="card stack">
+        <div class="between"><b>만들기</b><span class="t-caption sub">부품 조각은 희귀 이상 카드가 타면 떨어져요</span></div>
+        {#each shop.rules.items.filter((r) => r.craft) as r (r.id)}
+          {@const n = shop.have.scrap}
+          {@const full = r.holdLimit > 0 && shop.have[r.id] >= r.holdLimit}
+          <div class="between craftrow">
+            <span class="row"><ItemIcon id={r.id} size={22} /> {ITEM_SHORT[r.id]} <span class="t-caption sub num">조각 {Math.min(n, r.craft!)}/{r.craft}{n < r.craft! ? ' 부족' : ''}</span></span>
+            <Button small busy={itemBusy} disabled={n < r.craft! || full || shop.paused.craft || shop.phase !== 'open'} onclick={() => craft(r.id)}>{full ? '가득 찼어요' : '만들기'}</Button>
+          </div>
+        {/each}
+        {#if shop.paused.craft}<div class="t-caption sub">만들기가 잠시 멈췄어요</div>{:else if shop.phase !== 'open'}<div class="t-caption sub">개장 중에만 만들 수 있어요</div>{/if}
+      </div>
+
+      <div class="card stack">
+        <div class="between"><b>상점</b><span class="t-caption sub">거래할 수 없고 총자산에 넣지 않아요</span></div>
+        {#each shop.rules.items.filter((r) => r.price > 0) as r (r.id)}
+          <div class="between craftrow">
+            <span class="row"><ItemIcon id={r.id} size={22} /> {ITEM_SHORT[r.id]} <span class="t-caption sub num">{gold(r.price)} · 남은 한도 {shop.buyLeft.thermal}개</span></span>
+            <Button small busy={itemBusy} disabled={!shop.buyLeft.thermal || shop.paused.shop || (shop.phase !== 'open' && shop.phase !== 'lobby') || (app.bal?.gold ?? 0) < r.price || (r.holdLimit > 0 && shop.have[r.id] >= r.holdLimit)} onclick={() => buy(r.id, 1)}>1개 사기</Button>
+          </div>
+        {/each}
+        {#if shop.paused.shop}<div class="t-caption sub">상점이 잠시 쉬고 있어요</div>{/if}
+        <div class="t-caption sub">매시 정각 보너스 상자에서도 아이템이 나와요.</div>
+      </div>
+    {:else}
+      <div class="igrid">{#each Array(3) as _}<div class="cell skeleton" style="height:120px"></div>{/each}</div>
     {/if}
   {:else}
     <div class="card t-caption sub">
-      시도 {logs.length}{logsNext !== null ? '+' : ''}번 · 성공 {ok}번
+      시도 {logs.length}{logsNext !== null ? '+' : ''}번 · 성공 {ok}번{cooledN ? ` · 쿨러로 지킴 ${cooledN}번` : ''}
       {#if !closed}<br />이벤트가 끝나면 서버 시드가 공개되고, 각 기록의 결과를 직접 검증할 수 있어요.{/if}
     </div>
     <div class="logs">
       {#each logs as l (l.rollId)}
-        <div class="log between" class:burned={l.result !== 'success'}>
-          <span class="row"><LevelBadge level={l.from} size="sm" /><span class="sub">→</span><span class={l.result === 'success' ? 'success' : 'danger'}>{l.result === 'success' ? `+${l.from + 1} 성공` : '타버림'}</span></span>
+        <div class="log between" class:burned={l.result === 'burned' || (!l.result && l.to === undefined)}>
+          <span class="row"><LevelBadge level={l.from} size="sm" /><span class="sub">→</span>
+            {#if l.result === 'success'}<span class="success">+{l.from + 1} 성공</span>
+            {:else if l.result === 'cooled'}<span class="cool">쿨러 · +{l.to}로</span>
+            {:else}<span class="danger">타버림</span>{/if}
+            {#if l.items?.thermal}<span class="row ic" title="그리스 {l.items.thermal}개"><ItemIcon id="thermal" size={14} />{l.items.thermal > 1 ? `×${l.items.thermal}` : ''}</span>{/if}
+            {#if l.items?.cooler}<span class="row ic" title="쿨러"><ItemIcon id="cooler" size={14} /></span>{/if}
+            {#if l.scrap}<span class="row ic t-micro sub" title="조각 {l.scrap}개"><ItemIcon id="scrap" size={14} />+{l.scrap}</span>{/if}
+          </span>
           <span class="t-micro sub num">{clock(l.at)} · {gold(l.cost)}</span>
           {#if closed}<a class="t-micro link" href="/verify?roll={l.rollId}">검증</a>{/if}
         </div>
@@ -154,10 +244,39 @@
         {#if picked.level < 20}<Button onclick={() => goto(`/workshop?level=${picked.level}`)}>강화하기</Button>{/if}
         <Button kind="down" onclick={() => goto(`/market/${picked.level}?sheet=sell`)} disabled={!picked.available}>매도</Button>
       </div>
-      {#if picked.level === 0}
-        <Button ghost small disabled={!canDealer} onclick={openDealer}>중고 매입상에 팔기 · {gold(inv?.dealerPrice ?? 50)}</Button>
+      {#if picked.level === 0 && inv}
+        <div class="card surface dealer">
+          <div class="between"><span><b>중고 매입상</b> <Hint text="+0 카드를 한 장에 {inv.dealerPrice} G에 언제든 사 줘요. 이벤트 동안 {limit}장까지 팔 수 있어요." /></span><span class="t-caption sub num">남은 한도 {won(inv.dealerLeft)}/{won(limit)}장</span></div>
+          <span class="prog"><i style="width:{((limit - inv.dealerLeft) / limit) * 100}%"></i></span>
+          <Button ghost small disabled={!canDealer} onclick={openDealer}>매입상에 팔기 · 한 장 {gold(inv.dealerPrice)}</Button>
+          {#if app.event?.phase !== 'open'}<div class="t-caption sub">거래 시간에만 팔 수 있어요.</div>{/if}
+        </div>
       {/if}
       <a class="t-caption sub center" href="/market/{picked.level}">시세 보기 ›</a>
+    </div>
+  {/if}
+</Sheet>
+
+<Sheet open={itemPick !== null} title={itemPick ? itemPick.name : ''} onclose={() => (itemPick = null)}>
+  {#if itemPick && shop}
+    {@const r = itemPick}
+    <div class="stack">
+      <div class="center"><ItemIcon id={r.id} size={72} /></div>
+      <div class="t-body info">
+        <div class="between"><span class="sub">종류</span><span>{ITEM_KIND[r.id]}</span></div>
+        <div class="between"><span class="sub">효과</span><span class="right">{r.effect}</span></div>
+        {#if r.id !== 'scrap'}<div class="between"><span class="sub">쓸 수 있는 단계</span><span class="num">+{r.minLevel} ~ +{r.maxLevel}</span></div>{/if}
+        <div class="between"><span class="sub">가진 수</span><span class="num">{shop.have[r.id]}{r.holdLimit ? ` / 최대 ${r.holdLimit}` : ''}개</span></div>
+        {#if r.id === 'thermal'}<div class="between"><span class="sub">쓰는 수</span><span class="t-caption">+0~+9 1개 · +10~+14 2개 · +15~+17 3개 · +18~+19 5개</span></div>{/if}
+        {#if r.id === 'scrap'}<div class="between"><span class="sub">얻는 법</span><span class="t-caption">+10~+14 1개 · +15~+17 2개 · +18~+19 3개 (탈 때)</span></div>{/if}
+      </div>
+      {#if r.price > 0}
+        <Button busy={itemBusy} disabled={!shop.buyLeft.thermal || shop.paused.shop || (app.bal?.gold ?? 0) < r.price} onclick={() => buy(r.id, 1)}>1개 사기 · {gold(r.price)} (남은 한도 {shop.buyLeft.thermal})</Button>
+      {/if}
+      {#if r.craft}
+        <Button ghost busy={itemBusy} disabled={shop.have.scrap < r.craft || shop.paused.craft || shop.phase !== 'open'} onclick={() => craft(r.id)}>조각 {r.craft}개로 만들기 ({shop.have.scrap}/{r.craft})</Button>
+      {/if}
+      {#if r.id !== 'scrap'}<Button ghost onclick={() => goto('/workshop')}>강화하러 가기</Button>{/if}
     </div>
   {/if}
 </Sheet>
@@ -185,6 +304,39 @@
     .grid {
       grid-template-columns: repeat(6, 1fr);
     }
+  }
+  .igrid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .icell {
+    padding: 14px 4px;
+  }
+  .icell.suck :global(svg) {
+    animation: suck 0.4s ease-in;
+  }
+  @keyframes suck {
+    50% { transform: scale(0.6) rotate(-10deg); }
+  }
+  .bump {
+    display: inline-block;
+    animation: bump 0.3s;
+  }
+  @keyframes bump {
+    50% { transform: scale(1.3); }
+  }
+  .craftrow {
+    gap: 8px;
+  }
+  .ic {
+    gap: 2px;
+  }
+  .cool {
+    color: color-mix(in srgb, var(--i-cooler) 75%, var(--text));
+  }
+  .right {
+    text-align: right;
   }
   .burned {
     color: var(--text-sub);
@@ -224,6 +376,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    padding: 12px;
   }
   .logs {
     display: flex;

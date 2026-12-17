@@ -135,7 +135,8 @@
     </div>
     <div class="sgrid">
       <div class="card scell"><span class="t-micro sub">최고로 만든 카드</span><b class="num" style:color={gradeInk(maxLv)}>+{maxLv}</b></div>
-      <div class="card scell"><span class="t-micro sub">강화</span><b class="num">{won(enhTries)}번</b><span class="t-micro sub num">성공 {r.stats.enhanceOk} · 타버림 {r.stats.enhanceBurn}</span></div>
+      <div class="card scell"><span class="t-micro sub">강화</span><b class="num">{won(enhTries)}번</b><span class="t-micro sub num">성공 {r.stats.enhanceOk} · 타버림 {r.stats.enhanceBurn - (r.stats.cooled ?? 0)}</span></div>
+      {#if r.stats.cooled}<div class="card scell"><span class="t-micro sub">쿨러로 지킨 카드</span><b class="num">{won(r.stats.cooled)}장</b></div>{/if}
       <div class="card scell"><span class="t-micro sub">조립한 +0 카드</span><b class="num">{won(r.stats.assembled)}장</b></div>
       <div class="card scell"><span class="t-micro sub">체결</span><b class="num">{won(r.stats.trades)}번</b></div>
       <div class="card scell"><span class="t-micro sub">한 번에 가장 큰 수익</span><b class="num {dir(r.stats.bestProfit ?? 0)}">{gold(r.stats.bestProfit ?? 0)}</b></div>

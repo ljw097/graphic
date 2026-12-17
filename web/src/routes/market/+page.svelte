@@ -7,12 +7,14 @@
   import MarketRow from '$lib/components/MarketRow.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import LineChart from '$lib/components/LineChart.svelte';
+  import CandleChart from '$lib/components/CandleChart.svelte';
 
   type Filter = 'all' | 'mine' | 'fav' | 'common' | 'rare_g' | 'rare' | 'high';
   let filter = $state<Filter>('all');
   let sort = $state<'level' | 'change' | 'drop' | 'volume'>('level');
   let orderLevels = $state<Set<number>>(new Set());
   let indexHist = $state<{ t: number; v: number }[]>([]);
+  let indexCandles = $state<any[]>([]);
   let showIndex = $state(false);
   let rumors = $state<any[]>([]);
 
@@ -43,7 +45,12 @@
 
   onMount(() => {
     const load = () => {
-      api('/market/index').then((r) => (indexHist = r.history.map((h: any) => ({ t: h.at ?? h.t, v: h.v ?? h.index })))).catch(() => {});
+      api('/market/index?interval=60')
+        .then((r) => {
+          indexHist = r.history.map((h: any) => ({ t: h.at ?? h.t, v: h.v ?? h.index }));
+          indexCandles = r.candles ?? [];
+        })
+        .catch(() => {});
       api('/orders?status=open').then((r) => (orderLevels = new Set(r.items.map((o: any) => o.level)))).catch(() => {});
       api('/market/rumors').then((r) => (rumors = r.active)).catch(() => {});
     };
@@ -61,7 +68,7 @@
     <span class="num t-headline">{app.index.toFixed(2)} <span class="t-caption {dir(app.indexChange)}">{chg(app.indexChange)}</span></span>
   </button>
   {#if showIndex}
-    <div class="card"><LineChart points={indexHist} height={120} showAxis /></div>
+    <div class="card">{#if prefs.chartV2 === 'line'}<LineChart points={indexHist} height={120} showAxis />{:else}<CandleChart candles={indexCandles} height={140} intervalMs={60_000} />{/if}</div>
   {/if}
 
   {#each rumors as r (r.id)}

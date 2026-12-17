@@ -209,3 +209,9 @@ export function items(): Items {
 export function phase() {
   return app.event?.phase ?? 'lobby';
 }
+
+/** 서버 응답의 balance 로 잔고를 바로 맞춘다 */
+export function setBalance(b: any) {
+  if (!b) return;
+  app.bal = { ...app.bal!, ...b };
+}

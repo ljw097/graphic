@@ -10,6 +10,8 @@
   import Spark from '$lib/components/Spark.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { on } from '$lib/live';
+  import ItemIcon from '$lib/components/ItemIcon.svelte';
+  import { items } from '$lib/state.svelte';
 
   let history = $state<{ t: number; v: number }[]>([]);
   let activity = $state<{ at: number; text: string; type: string }[]>([]);
@@ -36,9 +38,13 @@
   const total = $derived(app.bal?.total ?? s?.total ?? 0);
   const startTotal = $derived(s?.startTotal ?? 11_000);
   const change = $derived(total / startTotal - 1);
-  const cardValue = $derived(app.bal && app.tickers.length ? app.bal.cards.reduce((sum, q, l) => sum + q * (app.tickers[l]?.valuation ?? 0), 0) : 0);
-  const resValue = $derived(app.bal && app.tickers.length ? app.bal.goldRes + app.bal.cardsRes.reduce((sum, q, l) => sum + q * (app.tickers[l]?.valuation ?? 0), 0) : 0);
-  const goldAvail = $derived(app.bal?.gold ?? 0);
+  // 내역은 서버가 계산한 값을 그대로 쓴다 (R9). 실시간 시세로 다시 계산하면 총자산과 합이 어긋난다.
+  const bd = $derived(s?.breakdown as { gold: number; cards: number; reserved: number } | undefined);
+  const cardValue = $derived(bd ? bd.cards : app.bal && app.tickers.length ? app.bal.cards.reduce((sum, q, l) => sum + q * (app.tickers[l]?.valuation ?? 0), 0) : 0);
+  const resValue = $derived(bd ? bd.reserved : app.bal && app.tickers.length ? app.bal.goldRes + app.bal.cardsRes.reduce((sum, q, l) => sum + q * (app.tickers[l]?.valuation ?? 0), 0) : 0);
+  const it = $derived(items());
+  const itemN = $derived(it.thermal + it.cooler + it.scrap);
+  const goldAvail = $derived(bd ? bd.gold : (app.bal?.gold ?? 0));
   const comp = $derived.by(() => {
     const sum = goldAvail + cardValue + resValue || 1;
     return [goldAvail / sum, cardValue / sum, resValue / sum];
@@ -61,24 +67,31 @@
   });
   const situation = $derived.by(() => {
     const ev = app.event;
-    if (ev && (ev.phase === 'closing' || (ev.phase === 'open' && ev.closingAt - (app.now + app.offset) < 10 * 60_000))) return '곧 마감 경매예요. 마지막 가격을 정할 시간이에요';
-    if (power.power >= 10 && ev?.phase === 'open') return '전력이 가득 찼어요. 카드를 조립하러 가볼까요?';
-    return s?.situation ?? '';
+    if (ev && (ev.phase === 'closing' || (ev.phase === 'open' && ev.closingAt - (app.now + app.offset) < 10 * 60_000))) return { text: '곧 마감 경매예요. 마지막 가격을 정할 시간이에요', href: '/market/orders', go: '주문 보기' };
+    if (power.power >= 10 && ev?.phase === 'open') return { text: '전력이 가득 찼어요. 카드를 조립하러 가볼까요?', href: '/workshop', go: '조립하기' };
+    const href: string = s?.situationLink ?? '/workshop';
+    const go = href.startsWith('/workshop') ? '강화하기' : href === '/market/orders' ? '주문 보기' : href.startsWith('/market/') ? '시세 보기' : '가기';
+    return { text: s?.situation ?? '', href, go };
   });
 </script>
 
 <div class="page home">
   <section class="hello">
     <h1 class="t-title">{app.me?.nickname} 님</h1>
-    <div class="t-caption sub">{situation}</div>
   </section>
+  {#if situation.text}
+    <a class="card sit between" href={situation.href}>
+      <span class="t-body">{situation.text}</span>
+      <span class="t-caption row go">{situation.go} <Icon name="chev" size={14} /></span>
+    </a>
+  {/if}
 
   <div class="cols">
     <div class="col">
       <button class="card total" onclick={() => (expand = !expand)} aria-expanded={expand}>
         <div class="between">
           <span class="t-caption sub">총자산</span>
-          <span class="num t-caption {dir(change)}">{chg(change)}</span>
+          <span class="row"><span class="num t-caption {dir(change)}">{chg(change)}</span><span class="chev sub" class:open={expand} aria-hidden="true">⌄</span></span>
         </div>
         <div class="t-display"><Counter value={total} /> G</div>
         <LineChart points={history} height={48} showAxis={false} />
@@ -119,6 +132,7 @@
         <a class="chip num" class:full={power.power >= 10} href="/workshop"><Icon name="bolt" size={16} /> {power.power}/10</a>
         <a class="chip num" href="/market/orders">주문 {app.pendingOrders}</a>
         <a class="chip num" href="/vault">카드 {cards}장</a>
+        <a class="chip num" href="/vault?tab=items"><ItemIcon id="thermal" size={16} /> 아이템 {itemN}</a>
       </div>
     </div>
 
@@ -145,7 +159,7 @@
         {#if activity.length}
           <ul class="acts">
             {#each activity as a (a.at + a.text)}
-              <li class="between t-caption"><span>{a.text}</span><span class="sub num">{clock(a.at).slice(0, 5)}</span></li>
+              <li class="between t-caption"><span class="row">{#if a.type === 'item'}<ItemIcon id={a.text.includes('쿨러') ? 'cooler' : a.text.includes('조각') ? 'scrap' : 'thermal'} size={14} />{/if}{a.text}</span><span class="sub num">{clock(a.at).slice(0, 5)}</span></li>
             {/each}
           </ul>
         {:else}
@@ -166,7 +180,24 @@
     margin: 0;
   }
   .hello {
-    padding: 8px 0 4px;
+    padding: 8px 0 0;
+  }
+  .sit {
+    gap: 10px;
+    align-items: center;
+  }
+  .sit .go {
+    flex: none;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .chev {
+    display: inline-block;
+    margin-left: 6px;
+    transition: transform 0.2s;
+  }
+  .chev.open {
+    transform: rotate(180deg);
   }
   .cols {
     display: flex;

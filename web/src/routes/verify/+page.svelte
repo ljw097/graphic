@@ -12,6 +12,7 @@
   let p = $state<number | null>(null);
   let serverRoll = $state<number | null>(null);
   let serverResult = $state('');
+  let basis = $state<null | { p: number; bonus: number; cooler: boolean }>(null);
   let out = $state<null | { roll: number; hashOk: boolean | null; match: boolean | null; ok: boolean | null }>(null);
   let err = $state('');
 
@@ -28,7 +29,9 @@
         const v = await api(`/fairness/verify/${encodeURIComponent(roll)}`);
         seed = v.seed;
         message = v.message;
-        p = v.p;
+        // 그리스를 넣었으면 기본 확률이 아니라 적용 확률로 판정한다
+        p = v.pApplied ?? v.p;
+        basis = { p: v.p, bonus: v.thermalBonus ?? 0, cooler: !!v.cooler };
         serverRoll = v.roll;
         serverResult = v.result;
         await run();
@@ -79,12 +82,20 @@
   <Button onclick={run} disabled={!seed || !message}>이 기기에서 계산하기</Button>
   {#if err}<div class="t-caption danger">{err}</div>{/if}
 
+  {#if basis}
+    <div class="card t-body res">
+      <div class="between"><span class="sub">기본 확률</span><span class="num">{(basis.p * 100).toFixed(0)}%</span></div>
+      {#if basis.bonus > 0}<div class="between"><span class="sub">+ 서멀 그리스</span><span class="num">+{(basis.bonus * 100).toFixed(0)}%p</span></div>{/if}
+      <div class="between"><span class="sub">= 적용 확률</span><b class="num">{((p ?? basis.p) * 100).toFixed(0)}%</b></div>
+      {#if basis.cooler}<div class="t-caption sub">쿨러를 넣었어요. 실패하면 타지 않고 한 단계 내려가요 (판정 값에는 영향 없음).</div>{/if}
+    </div>
+  {/if}
   {#if out}
     <div class="card t-body res">
       <div class="between"><span class="sub">계산한 값</span><code class="mono">{out.roll.toFixed(12)}</code></div>
       {#if out.hashOk !== null}<div class="between"><span class="sub">시드 해시 일치</span><b class={out.hashOk ? 'success' : 'danger'}>{out.hashOk ? '일치해요' : '달라요'}</b></div>{/if}
       {#if out.match !== null}<div class="between"><span class="sub">서버 기록 값과 일치</span><b class={out.match ? 'success' : 'danger'}>{out.match ? '일치해요' : '달라요'}</b></div>{/if}
-      {#if out.ok !== null}<div class="between"><span class="sub">판정</span><b>{out.ok ? '성공' : '실패'}{serverResult ? ` (기록: ${serverResult === 'success' ? '성공' : '타버림'})` : ''}</b></div>{/if}
+      {#if out.ok !== null}<div class="between"><span class="sub">판정</span><b>{out.ok ? '성공' : '실패'}{serverResult ? ` (기록: ${serverResult === 'success' ? '성공' : serverResult === 'cooled' ? '쿨러로 지킴' : '타버림'})` : ''}</b></div>{/if}
     </div>
   {/if}
 </div>
