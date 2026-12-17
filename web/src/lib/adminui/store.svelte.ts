@@ -1,5 +1,5 @@
 // 운영자 화면 공용 상태: 로그인한 사람·역할, 잠김, 토스트, 확인 창, 화면 이동
-import { admin, AdminError, can, type OpRole, type ScreenId } from '$lib/admin';
+import { admin, AdminError, can, MODAL_HOST, type OpRole, type ScreenId } from '$lib/admin';
 
 export interface Toast {
   id: number;
@@ -25,6 +25,8 @@ export const adm = $state({
   me: null as null | { name: string; role: OpRole; roleName: string; bootstrap: boolean },
   locked: false,
   screen: 'dash' as ScreenId,
+  /** 본 화면 위에 열린 창 (없으면 null) */
+  modal: null as ScreenId | null,
   /** 참가자 상세로 바로 열 계정 번호 */
   focusAccount: null as number | null,
   focusRoll: '' as string,
@@ -90,15 +92,36 @@ export function poll(fn: () => Promise<unknown>, ms: number) {
   };
 }
 
-export function go(s: ScreenId, opts: { account?: number; roll?: string } = {}) {
-  adm.screen = s;
+export function go(s: ScreenId, opts: { account?: number; roll?: string; replace?: boolean } = {}) {
+  // 창으로 여는 화면이면 그 창이 속한 본 화면으로 가서 창을 연다
+  const host = MODAL_HOST[s];
+  adm.screen = host ?? s;
+  adm.modal = host ? s : null;
   adm.focusAccount = opts.account ?? null;
   adm.focusRoll = opts.roll ?? '';
+  // 화면을 옮길 때마다 기록을 남겨 브라우저 뒤로 가기가 이전 화면으로 돌아가게 한다
   try {
-    history.replaceState(null, '', '#' + s + (opts.account ? '/' + opts.account : ''));
+    const h = '#' + s + (opts.account ? '/' + opts.account : '');
+    if (location.hash === h) return;
+    if (opts.replace) history.replaceState(null, '', h);
+    else history.pushState(null, '', h);
   } catch {
     /* 무시 */
   }
 }
 
 export { admin };
+
+/** 표 줄처럼 버튼이 아닌 요소를 Enter·Space 로도 누르게 한다 */
+export const onEnter = (fn: () => void) => (e: KeyboardEvent) => {
+  if (e.target !== e.currentTarget) return;
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    fn();
+  }
+};
+
+/** 열린 창 닫기 (본 화면은 그대로) */
+export function closeModal() {
+  if (adm.modal) go(adm.screen);
+}

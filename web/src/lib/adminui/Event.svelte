@@ -24,18 +24,46 @@
   async function loadEv() {
     ev = await admin('/event');
   }
-  const hm = (t: number) => new Date(t).toTimeString().slice(0, 5);
-  const toTs = (v: string) => {
-    if (!v) return undefined;
-    const [h, m] = v.split(':').map(Number);
-    const d = new Date();
-    d.setHours(h, m, 0, 0);
-    if (d.getTime() < Date.now() - 12 * 3600_000) d.setDate(d.getDate() + 1);
-    return d.getTime();
+  // 날짜까지 고른다 (자정을 넘는 긴 이벤트도 헷갈리지 않게). 값은 이 기기 시간대
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  const toInput = (t: number) => {
+    const d = new Date(t);
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
   };
+  const toTs = (v: string) => (v ? new Date(v).getTime() : undefined);
+  /** 입력칸은 분 단위라 서버 시각과 분까지만 비교 */
+  const sameMin = (v: string, t: number) => !!v && Math.floor((toTs(v) ?? 0) / 60_000) === Math.floor(t / 60_000);
+  /** 오늘이면 "14:30", 다른 날이면 "12/18 02:00" */
+  const hm = (t: number) => {
+    const d = new Date(t);
+    const time = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+    return d.toDateString() === new Date().toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+  };
+  // 서버 값이 바뀌면 입력칸도 맞춘다
+  let seenT0 = 0;
+  let seenEnd = 0;
+  $effect(() => {
+    if (!ev) return;
+    if (ev.t0 !== seenT0) {
+      seenT0 = ev.t0;
+      openAt = toInput(ev.t0);
+    }
+    if (ev.endsAt !== seenEnd) {
+      seenEnd = ev.endsAt;
+      endsAt = toInput(ev.endsAt);
+    }
+  });
+  const canOpen = $derived(ev?.phase === 'lobby' || ev?.phase === 'presim');
+  const canEnd = $derived(!!ev && ev.phase !== 'closing' && ev.phase !== 'closed');
+  async function shiftEnd(min: number) {
+    const ts = ev.endsAt + min * 60_000;
+    const a = await ask({ title: `마감을 ${Math.abs(min)}분 ${min > 0 ? '늦춰' : '당겨'} ${hm(ts)}로`, effect: `"마감 시각이 ${hm(ts)}로 바뀌었어요" 공지가 나가요`, phrase: min < 0 ? '마감 변경' : undefined, danger: min < 0 });
+    if (a.ok) await run('일정 변경', () => admin('/event/schedule', { method: 'POST', body: { endsAt: ts } }));
+    loadEv();
+  }
   async function reschedule(which: 'open' | 'end') {
     const ts = toTs(which === 'open' ? openAt : endsAt);
-    if (!ts) return;
+    if (!ts || !Number.isFinite(ts)) return;
     const a = await ask(
       which === 'open'
         ? { title: `개장 시각을 ${hm(ts)}로`, effect: `"개장 시각이 ${hm(ts)}로 바뀌었어요" 공지가 나가요` }
@@ -124,19 +152,28 @@
       <div class="card form">
         <b>개장 시각</b>
         <div class="sub">지금 {clock(ev.t0)}</div>
-        <div class="row gap"><input class="inp" type="time" bind:value={openAt} aria-label="새 개장 시각" /><button class="btn" disabled={!openAt || ev.phase !== 'lobby'} onclick={() => reschedule('open')}>바꾸기</button><button class="btn red" disabled={ev.phase !== 'lobby'} onclick={openNow}>지금 개장</button></div>
-        {#if openAt}<div class="sub">미리보기: "개장 시각이 {openAt}로 바뀌었어요"</div>{/if}
+        {#if canOpen}
+          <div class="row gap wrap"><input class="inp" type="datetime-local" bind:value={openAt} aria-label="새 개장 시각" /><button class="btn" disabled={!openAt || sameMin(openAt, ev.t0)} onclick={() => reschedule('open')}>바꾸기</button><button class="btn red" onclick={openNow}>지금 개장</button></div>
+          <div class="sub small">개장을 옮기면 마감도 같은 만큼 옮겨져요</div>
+        {:else}
+          <div class="sub small">이미 개장해서 바꿀 수 없어요</div>
+        {/if}
       </div>
       <div class="card form">
         <b>마감 시각</b>
         <div class="sub">지금 {clock(ev.endsAt)}</div>
-        <div class="row gap"><input class="inp" type="time" bind:value={endsAt} aria-label="새 마감 시각" /><button class="btn red" disabled={!endsAt || ev.phase === 'closing' || ev.phase === 'closed'} onclick={() => reschedule('end')}>바꾸기</button></div>
-        {#if endsAt}<div class="sub">미리보기: "마감 시각이 {endsAt}로 바뀌었어요"</div>{/if}
+        {#if canEnd}
+          <div class="row gap wrap">{#each [-60, -30, 30, 60] as m}<button class="btn" onclick={() => shiftEnd(m)}>{m > 0 ? '+' : '−'}{Math.abs(m)}분</button>{/each}</div>
+          <div class="row gap wrap"><input class="inp" type="datetime-local" bind:value={endsAt} aria-label="새 마감 시각" /><button class="btn red" disabled={!endsAt || sameMin(endsAt, ev.endsAt)} onclick={() => reschedule('end')}>바꾸기</button></div>
+          <div class="sub small">마감 경매는 마감 {Math.round((ev.endsAt - ev.closingAt) / 60_000)}분 전에 시작해요. 정규 거래는 최소 10분 남아야 해요</div>
+        {:else}
+          <div class="sub small">마감 경매가 시작돼서 바꿀 수 없어요. 장애 때는 오른쪽 연장을 쓰세요</div>
+        {/if}
       </div>
       <div class="card form">
         <b>연장</b>
         <div class="sub">남은 연장 가능 {Math.round(ev.extendLeftMs / 60_000)}분 (합계 30분)</div>
-        <div class="row gap">{#each [5, 10, 15] as m}<button class="btn" disabled={ev.extendLeftMs < 60_000} onclick={() => extend(m)}>+{m}분</button>{/each}</div>
+        <div class="row gap">{#each [5, 10, 15] as m}<button class="btn" disabled={ev.phase === 'closed' || ev.extendLeftMs < m * 60_000} onclick={() => extend(m)}>+{m}분</button>{/each}</div>
       </div>
     </div>
   {/if}
@@ -173,6 +210,12 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  .wrap {
+    flex-wrap: wrap;
+  }
+  .small {
+    font-size: 12px;
   }
   .ta {
     min-height: 80px;

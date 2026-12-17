@@ -108,7 +108,7 @@
             <td class="r num">{g.accounts.length}</td>
             <td>
               {#each g.accounts.slice(0, 12) as a}
-                <span class="chipx"><button class="link" onclick={() => go('accounts', { account: a.id })}>{a.nickname}</button>{#if !g.venue}<button class="x" title="강제 로그아웃" onclick={() => revoke(a)}>⏏</button>{/if}</span>
+                <span class="chipx"><button class="link" onclick={() => go('accounts', { account: a.id })}>{a.nickname}</button>{#if !g.venue}<button class="x" title="강제 로그아웃" aria-label="{a.nickname} 강제 로그아웃" onclick={() => revoke(a)}>⏏</button>{/if}</span>
               {/each}
               {#if g.accounts.length > 12}<span class="sub">외 {g.accounts.length - 12}명</span>{/if}
             </td>
@@ -219,6 +219,12 @@
   }
   .x {
     color: var(--danger);
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: 6px;
+  }
+  .x:hover {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
   }
   .mono {
     font-family: ui-monospace, Menlo, monospace;

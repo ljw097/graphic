@@ -7,7 +7,9 @@
     markers = [],
     showAxis = true,
     color = '',
-  }: { points?: { t: number; v: number }[]; height?: number; markers?: { t: number; side: 'buy' | 'sell' }[]; showAxis?: boolean; color?: string } = $props();
+    unit = ' G',
+    empty = '아직 거래 기록이 없어요',
+  }: { points?: { t: number; v: number }[]; height?: number; markers?: { t: number; side: 'buy' | 'sell' }[]; showAxis?: boolean; color?: string; unit?: string; empty?: string } = $props();
   let width = $state(320);
   let hover = $state<number | null>(null);
   const pad = $derived({ l: 4, r: 4, t: 10, b: showAxis ? 18 : 4 });
@@ -85,10 +87,10 @@
       {/if}
     </svg>
     {#if hp}
-      <div class="tip num" style:left="{Math.min(width - 110, Math.max(0, view.x(hp.t) - 55))}px">{won(hp.v)} G · {clock(hp.t).slice(0, 5)}</div>
+      <div class="tip num" style:left="{Math.min(width - 110, Math.max(0, view.x(hp.t) - 55))}px">{won(hp.v)}{unit} · {clock(hp.t).slice(0, 5)}</div>
     {/if}
   {:else}
-    <div class="empty t-caption sub">아직 거래 기록이 없어요</div>
+    <div class="empty t-caption sub">{empty}</div>
   {/if}
 </div>
 

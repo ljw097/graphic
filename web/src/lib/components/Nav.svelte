@@ -175,7 +175,6 @@
       background: var(--bg);
       z-index: 45;
       overflow-y: auto;
-      transition: width var(--quick);
     }
     .brand {
       padding: 4px 12px 20px;

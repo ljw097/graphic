@@ -1,7 +1,7 @@
 <script lang="ts">
   // 참가자 목록 → 오른쪽 상세 패널(탭 6개) + 고정 '조치' 패널.
   // 스태프 휴대폰: 닉네임 검색 → 결과 누르기 → [PIN 초기화] → 새 PIN 입력 → 큰 글씨로 30초 표시
-  import { adm, admin, poll, run, ask, allowed, go } from './store.svelte';
+  import { adm, admin, poll, run, ask, allowed, go, onEnter } from './store.svelte';
   import { gold, won, clock, ago } from '$lib/format';
   import { ALERT_TYPES } from '$lib/admin';
 
@@ -173,7 +173,7 @@
         <thead><tr><th>닉네임</th><th>번호</th><th class="r">총자산</th><th class="r">순위</th><th class="r">최고</th><th>상태</th><th>마지막 접속</th></tr></thead>
         <tbody>
           {#each list as a (a.id)}
-            <tr class:on={a.id === sel} onclick={() => open(a.id)}>
+            <tr class:on={a.id === sel} tabindex="0" aria-selected={a.id === sel} onclick={() => open(a.id)} onkeydown={onEnter(() => open(a.id))}>
               <td>{a.alert ? '⚠ ' : ''}{a.nickname}{a.kind === 'agent' ? ' · AI' : ''}{#if a.test} <span class="badge test">테스트</span>{/if}</td>
               <td class="num">{a.id}</td>
               <td class="r num">{won(a.total)}</td>
@@ -182,6 +182,8 @@
               <td><span class="badge" class:bad={a.status === 'suspended'}>{statusName(a.status)}</span></td>
               <td class="sub">{ago(Date.now() - a.lastSeen)}</td>
             </tr>
+          {:else}
+            <tr><td colspan="7" class="sub emptyrow">{q || status || alertsOnly ? '조건에 맞는 참가자가 없어요' : '아직 참가자가 없어요'}</td></tr>
           {/each}
         </tbody>
       </table>
@@ -353,6 +355,10 @@
   .tblwrap {
     max-height: calc(100vh - 200px);
     overflow: auto;
+  }
+  .emptyrow {
+    text-align: center;
+    padding: 28px 10px !important;
   }
   tr.on td {
     background: color-mix(in srgb, var(--accent) 10%, transparent);

@@ -99,7 +99,7 @@
         <div class="cap">평균 매도 단계 <b class="big">{lv(d.sell.avg)}</b> <small>최근 30분 {lv(d.sell.avg30m)}</small></div>
         <div class="bars">
           {#each d.sell.byLevel as q, l}
-            <div class="bar"><i style:height="{(q / maxBar) * 100}%"></i><span>+{l}</span></div>
+            <div class="bar"><i style:transform="scaleY({Math.max(q / maxBar, 0.01)})"></i><span>+{l}</span></div>
           {/each}
         </div>
       </section>
@@ -256,9 +256,10 @@
   .bar i {
     width: 100%;
     background: linear-gradient(#ffcf4a, #f08c00);
+    flex: 1;
     border-radius: 4px 4px 0 0;
-    min-height: 2px;
-    transition: height 0.6s;
+    transform-origin: bottom;
+    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .bar span {
     font-size: 15px;

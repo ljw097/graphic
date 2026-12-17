@@ -106,6 +106,58 @@
       crafting = false;
     }
   }
+  // 강화 화면에서 바로 사기 (그리스만 상점에서 판다)
+  let shopInfo = $state<null | { price: number; buyLeft: number; holdLimit: number; paused: boolean; phase: string }>(null);
+  let buying = $state(false);
+  async function loadShop() {
+    try {
+      const r = await api('/items');
+      const rule = r.rules?.items?.find((x: { id: string }) => x.id === 'thermal');
+      shopInfo = rule ? { price: rule.price, buyLeft: r.buyLeft?.thermal ?? 0, holdLimit: rule.holdLimit ?? 0, paused: !!r.paused?.shop, phase: r.phase } : null;
+    } catch {
+      shopInfo = null;
+    }
+  }
+  $effect(() => {
+    if (itemSheet === 'thermal') loadShop();
+  });
+  // 모자란 만큼 (넉넉하면 1개), 구매 한도·보유 한도·골드 안에서
+  const buyPlan = $derived.by(() => {
+    if (!shopInfo || shopInfo.price <= 0) return null;
+    const holdRoom = shopInfo.holdLimit > 0 ? Math.max(0, shopInfo.holdLimit - have.thermal) : Infinity;
+    const want = Math.max(1, needThermal - have.thermal);
+    const qty = Math.min(want, shopInfo.buyLeft, holdRoom);
+    const g = app.bal?.gold ?? 0;
+    const why = shopInfo.paused
+      ? '상점이 잠시 쉬고 있어요'
+      : shopInfo.phase !== 'open' && shopInfo.phase !== 'lobby'
+        ? '지금은 상점이 닫혀 있어요'
+        : shopInfo.buyLeft <= 0
+          ? '이번 이벤트 구매 한도를 다 썼어요'
+          : holdRoom <= 0
+            ? `${shopInfo.holdLimit}개까지만 가질 수 있어요`
+            : g < shopInfo.price * Math.max(qty, 1)
+              ? '골드가 부족해요'
+              : '';
+    return { qty: Math.max(qty, 1), cost: shopInfo.price * Math.max(qty, 1), why };
+  });
+  async function buyHere() {
+    if (buying || !buyPlan || buyPlan.why) return;
+    buying = true;
+    const qty = buyPlan.qty;
+    try {
+      const r = await api('/items/buy', { method: 'POST', body: { item: 'thermal', qty }, key: true });
+      if (r.balance) setBalance(r.balance);
+      crafted = Date.now();
+      haptic(10);
+      toast(`서멀 그리스 ${qty}개를 샀어요 · −${gold(r.gold)}`, 'success');
+      await loadShop();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : '사지 못했어요', 'error');
+    } finally {
+      buying = false;
+    }
+  }
   function takeOut(kind: 'thermal' | 'cooler', e?: Event) {
     e?.stopPropagation();
     if (busy) return;
@@ -669,10 +721,11 @@
     class:s-tension={stage === 'tension' || stage === 'wait'}
     class:s-ok={stage === 'success'}
     class:s-bad={stage === 'burned'}
+    class:noflash={!fx.flash}
     style:--x="{spot.x}px"
     style:--y="{spot.y}px"
     style:--c={energy}
-    style:--d={stage === 'prep' ? 0.85 : stage === 'oc' ? 0.92 + ocStep * 0.025 : stage === 'tension' || stage === 'wait' ? 1 : 0.4}
+    style:--d={stage === 'prep' ? 0.85 : stage === 'oc' ? 0.92 + ocStep * 0.025 : stage === 'tension' || stage === 'wait' ? 1 : 0.12}
     aria-hidden="true"
     in:fade={{ duration: 200 }}
     out:fade={{ duration: 500 }}
@@ -958,6 +1011,15 @@
     {:else if n < need}
       <div class="t-caption danger">{n ? `${need - n}개가 모자라요` : '가진 게 없어요'}</div>
     {/if}
+    {#if id === 'thermal' && buyPlan}
+      <div class="card surface craftbox">
+        <div class="between craftline">
+          <span class="row sin"><ItemIcon id="thermal" size={20} /><span class="buyinfo"><span class="num t-caption">개당 {gold(shopInfo?.price ?? 0)}</span><span class="num t-micro sub">남은 구매 한도 {shopInfo?.buyLeft ?? 0}개</span></span></span>
+          <Button small ghost={maxed || n >= need} busy={buying} disabled={!!buyPlan.why} onclick={buyHere}>{buyPlan.qty}개 사기 · {gold(buyPlan.cost)}</Button>
+        </div>
+        {#if buyPlan.why}<div class="t-micro sub">{buyPlan.why}</div>{/if}
+      </div>
+    {/if}
     <div class="card surface craftbox">
       <div class="between craftline">
         <span class="row sin"><ItemIcon id="scrap" size={20} />{#key crafted}<span class="num t-caption" class:bump={crafted > 0}>가진 조각 {have.scrap}개 · {CRAFT_COST[id]}개 필요</span>{/key}</span>
@@ -970,8 +1032,8 @@
     {#snippet actions()}
       {#if !maxed && n >= need}
         <Button onclick={() => putIn(id)}>{id === 'thermal' ? `바르기 · 그리스 ${need}개` : '달기 · 쿨러 1개'}</Button>
-      {:else if n < need}
-        <Button ghost onclick={() => goto('/vault?tab=items')}>보관함에서 {id === 'thermal' ? '사기' : '보기'}</Button>
+      {:else if n < need && id === 'cooler'}
+        <Button ghost onclick={() => goto('/vault?tab=items')}>보관함에서 보기</Button>
       {/if}
       <Button ghost onclick={() => (itemSheet = null)}>닫기</Button>
     {/snippet}
@@ -1269,6 +1331,10 @@
   .focus.s-ok .glow {
     background: radial-gradient(circle at var(--x) var(--y), rgba(255, 255, 255, 0.9) 0, color-mix(in srgb, var(--c) 65%, transparent) 130px, transparent 380px);
     animation: release 0.9s ease-out forwards;
+  }
+  /* 번쩍임 끔: 흰 중심 없이 등급 색만 부드럽게 */
+  .focus.s-ok.noflash .glow {
+    background: radial-gradient(circle at var(--x) var(--y), color-mix(in srgb, var(--c) 45%, transparent) 0, transparent 300px);
   }
   .focus.s-bad .glow {
     background: radial-gradient(circle at var(--x) var(--y), rgba(255, 90, 40, 0.6) 0, rgba(140, 10, 0, 0.35) 200px, transparent 360px);
@@ -1890,6 +1956,11 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+  .buyinfo {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
   }
   .craftbox {
     display: flex;

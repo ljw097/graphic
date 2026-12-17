@@ -39,10 +39,10 @@
         <button class="kpi" onclick={() => go('rumors')}><span>시장 심리</span><b>{(d.sentiment ?? 0).toFixed(2)}</b></button>
       </div>
       <div class="charts">
-        <div class="card"><div class="sub">통화량 (1분)</div><LineChart points={trend.map((x) => ({ t: x.t, v: x.money }))} height={120} /></div>
-        <div class="card"><div class="sub">수수료+상점 소멸 누적</div><LineChart points={trend.map((x) => ({ t: x.t, v: x.fees + (x.shop ?? 0) }))} height={120} /></div>
-        <div class="card"><div class="sub">접속자</div><LineChart points={trend.map((x) => ({ t: x.t, v: x.online }))} height={120} /></div>
-        <div class="card"><div class="sub">AI 거래 비중 (%)</div><LineChart points={trend.map((x) => ({ t: x.t, v: Math.round(x.aiShare * 1000) / 10 }))} height={120} /></div>
+        <div class="card"><div class="sub">통화량 (1분)</div><LineChart points={trend.map((x) => ({ t: x.t, v: x.money }))} height={120} unit=" G" empty="1분마다 한 점씩 쌓여요" /></div>
+        <div class="card"><div class="sub">수수료+상점 소멸 누적</div><LineChart points={trend.map((x) => ({ t: x.t, v: x.fees + (x.shop ?? 0) }))} height={120} unit=" G" empty="1분마다 한 점씩 쌓여요" /></div>
+        <div class="card"><div class="sub">접속자</div><LineChart points={trend.map((x) => ({ t: x.t, v: x.online }))} height={120} unit="명" empty="1분마다 한 점씩 쌓여요" /></div>
+        <div class="card"><div class="sub">AI 거래 비중 (%)</div><LineChart points={trend.map((x) => ({ t: x.t, v: Math.round(x.aiShare * 1000) / 10 }))} height={120} unit="%" empty="1분마다 한 점씩 쌓여요" /></div>
       </div>
       {#if d.rumors?.length}
         <div class="card"><b>진행 중인 소문</b>{#each d.rumors as r}<div class="sub">{r.text ?? r.kind} · {clock(r.endsAt)}까지</div>{/each}</div>
@@ -107,17 +107,6 @@
     gap: 4px;
     overflow: hidden;
     transition: transform 0.12s, border-color 0.12s;
-  }
-  .kpi::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 10px;
-    bottom: 10px;
-    width: 3px;
-    border-radius: 0 3px 3px 0;
-    background: var(--accent);
-    opacity: 0.55;
   }
   .kpi:hover {
     transform: translateY(-1px);

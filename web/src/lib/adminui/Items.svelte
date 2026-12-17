@@ -81,9 +81,9 @@
           {@const d = st.defs[id]}
           <tr>
             <td><span class="row"><ItemIcon {id} size={18} /> {NAMES[id]}</span></td>
-            <td class="r">{#if d.price > 0}<input class="inp w80" type="number" bind:value={edit[id].price} disabled={!editable} />{:else}<span class="sub">팔지 않음</span>{/if}</td>
-            <td class="r">{#if d.price > 0}<input class="inp w80" type="number" bind:value={edit[id].buyLimit} disabled={!editable} />{:else}–{/if}</td>
-            <td class="r">{#if id !== 'scrap'}<input class="inp w80" type="number" bind:value={edit[id].holdLimit} disabled={!editable} />{:else}–{/if}</td>
+            <td class="r">{#if d.price > 0}<input class="inp w80" type="number" aria-label="{NAMES[id]} 가격" bind:value={edit[id].price} disabled={!editable} />{:else}<span class="sub">팔지 않음</span>{/if}</td>
+            <td class="r">{#if d.price > 0}<input class="inp w80" type="number" aria-label="{NAMES[id]} 구매 한도" bind:value={edit[id].buyLimit} disabled={!editable} />{:else}–{/if}</td>
+            <td class="r">{#if id !== 'scrap'}<input class="inp w80" type="number" aria-label="{NAMES[id]} 보유 한도" bind:value={edit[id].holdLimit} disabled={!editable} />{:else}–{/if}</td>
             <td class="r num">{id === 'thermal' ? '조각 3' : id === 'cooler' ? '조각 10' : '–'}</td>
             <td>{#if id !== 'scrap'}<button class="btn" disabled={!editable} onclick={() => saveRule(id)}>적용</button>{/if}</td>
           </tr>

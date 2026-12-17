@@ -11,6 +11,7 @@
   let next = $state(1);
   let wrong = $state(0);
   let box: HTMLDivElement | undefined = $state();
+  let dlg: HTMLDivElement | undefined = $state();
 
   const waitMs = $derived(Math.max(0, macro.readyAt - now));
 
@@ -24,6 +25,31 @@
       y: Math.floor(c / 3) * 30 + 3 + Math.random() * 10,
     }));
     next = 1;
+  }
+
+  // 남은 숫자 칸 중 화면 순서상 첫 칸 (정답 순서를 알려 주지 않는다)
+  function focusFirst() {
+    const b = box?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    (b ?? dlg)?.focus();
+  }
+
+  // 창 밖으로 Tab 이 나가지 않게 가둔다
+  function trap(e: KeyboardEvent) {
+    if (e.key !== 'Tab' || !dlg) return;
+    const f = [...dlg.querySelectorAll<HTMLElement>('button:not(:disabled)')];
+    if (!f.length) {
+      e.preventDefault();
+      dlg.focus();
+      return;
+    }
+    const i = f.indexOf(document.activeElement as HTMLElement);
+    if (e.shiftKey && i <= 0) {
+      e.preventDefault();
+      f[f.length - 1].focus();
+    } else if (!e.shiftKey && (i === -1 || i === f.length - 1)) {
+      e.preventDefault();
+      f[0].focus();
+    }
   }
 
   function press(e: MouseEvent, n: number) {
@@ -41,6 +67,8 @@
       return;
     }
     next++;
+    // 누른 칸은 꺼지므로 초점을 남은 칸으로 옮긴다
+    queueMicrotask(focusFirst);
   }
 
   $effect(() => {
@@ -51,15 +79,28 @@
     return () => clearInterval(iv);
   });
 
+  // 잠기면 창에, 기다림이 끝나거나 자리가 바뀌면(box 가 새로 생김) 첫 칸에 초점
   $effect(() => {
-    if (macro.locked && waitMs === 0) box?.querySelector<HTMLButtonElement>('button')?.focus();
+    if (!macro.locked) return;
+    if (waitMs === 0 && box) focusFirst();
+    else dlg?.focus();
   });
 </script>
 
 {#if macro.locked}
   <div class="scrim" transition:fade={{ duration: 150 }} aria-hidden="true"></div>
   <div class="wrap" role="presentation">
-    <div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="mg-title" aria-describedby="mg-desc" transition:scale={{ duration: 160, start: 0.94 }}>
+    <div
+      class="dlg"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="mg-title"
+      aria-describedby="mg-desc"
+      tabindex="-1"
+      bind:this={dlg}
+      onkeydown={trap}
+      transition:scale={{ duration: 160, start: 0.94 }}
+    >
       <h2 id="mg-title" class="t-headline">사람인지 확인할게요</h2>
       <p id="mg-desc" class="t-body sub">
         {macro.reason || '반복 입력이 감지됐어요'}. 확인이 끝날 때까지 조립·강화·주문이 멈춰요.
@@ -114,7 +155,10 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-modal);
+  }
+  .dlg:focus {
+    outline: none;
   }
   .dlg p {
     margin: 0;
@@ -133,6 +177,11 @@
   }
   .pad.shake {
     animation: shake 0.3s;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-reduce='0']) .pad.shake {
+      animation: none;
+    }
   }
   @keyframes shake {
     25% {

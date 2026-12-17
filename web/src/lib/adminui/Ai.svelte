@@ -140,6 +140,15 @@
     align-items: center;
     font-size: 13px;
   }
+  @media (max-width: 600px) {
+    .form label {
+      grid-template-columns: 1fr auto;
+    }
+    .form label input[type='range'],
+    .form label small {
+      grid-column: 1 / -1;
+    }
+  }
   .emerg {
     border: 2px solid var(--danger);
   }

@@ -1,9 +1,10 @@
 <script lang="ts">
-  // 운영자 화면: 개인 계정 · 역할 4개 · 9개 묶음 25개 화면.
-  // 위쪽 고정: 상태 바(진행 단계·남은 시간·경보) → 묶음 탭. 화면 탭은 본문 맨 위. 좁은 화면은 탭이 가로로 밀린다.
+  // 운영자 화면: 개인 계정 · 역할 4개 · 위쪽 메뉴 6개.
+  // 메뉴마다 본 화면 하나 + 본문 맨 위 단추로 여는 창(모달). 위쪽 고정: 상태 바 → 메뉴.
   import { onMount } from 'svelte';
-  import { admin, AdminError, getToken, setToken, setAdminErrorHandler, MENU, PHASE_NAMES, type ScreenId } from '$lib/admin';
-  import { adm, allowed, go, toast, dismiss, poll } from '$lib/adminui/store.svelte';
+  import { admin, AdminError, getToken, setToken, setAdminErrorHandler, PAGES, SCREENS, PHASE_NAMES, type ScreenId } from '$lib/admin';
+  import { adm, allowed, go, toast, dismiss, poll, closeModal } from '$lib/adminui/store.svelte';
+  import AdminModal from '$lib/adminui/AdminModal.svelte';
   import { hms, clock } from '$lib/format';
   import Login from '$lib/adminui/Login.svelte';
   import Confirm from '$lib/adminui/Confirm.svelte';
@@ -24,16 +25,29 @@
   let sq = $state('');
   let sres = $state<any[]>([]);
   let sinput = $state<HTMLInputElement | null>(null);
+  let searching = $state(false);
+  let searchBack: HTMLElement | null = null;
+  function closeSearch() {
+    if (!searchOpen) return;
+    searchOpen = false;
+    searchBack?.focus?.();
+  }
 
   async function loadMe() {
     const me = await admin('/auth/me');
     adm.me = { name: me.name, role: me.role, roleName: me.roleName, bootstrap: me.bootstrap };
     authed = true;
+    if (!fromHash()) go(allowed('staff') && innerWidth < 768 ? 'accounts' : 'dash', { replace: true });
+  }
+  /** 주소의 #화면/계정 을 읽어 그 화면으로 (권한 없는 화면은 무시) */
+  function fromHash() {
     const h = location.hash.slice(1).split('/');
     const s = h[0] as ScreenId;
-    const item = MENU.flatMap((g) => g.items).find((x) => x[0] === s);
-    if (item && allowed(item[2])) go(s, { account: h[1] ? Number(h[1]) : undefined });
-    else go(allowed('staff') && innerWidth < 768 ? 'accounts' : 'dash');
+    const def = SCREENS[s];
+    if (!def || !allowed(def[1])) return false;
+    const account = h[1] ? Number(h[1]) : undefined;
+    if ((adm.modal ?? adm.screen) !== s || adm.focusAccount !== (account ?? null)) go(s, { account, replace: true });
+    return true;
   }
   function logout(reason = '') {
     admin('/auth/logout', { method: 'POST' }).catch(() => {});
@@ -56,12 +70,18 @@
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         openSearch();
-      } else if (e.key === 'Escape') searchOpen = false;
+      } else if (e.key === 'Escape') closeSearch();
     };
     addEventListener('keydown', key);
+    // 뒤로·앞으로 가기, 주소창에서 #화면 을 바꿨을 때
+    const nav = () => authed && fromHash();
+    addEventListener('popstate', nav);
+    addEventListener('hashchange', nav);
     return () => {
       clearInterval(t);
       removeEventListener('keydown', key);
+      removeEventListener('popstate', nav);
+      removeEventListener('hashchange', nav);
       setAdminErrorHandler(null);
     };
   });
@@ -73,6 +93,7 @@
 
   function openSearch() {
     if (!allowed('staff')) return;
+    searchBack = document.activeElement as HTMLElement | null;
     searchOpen = true;
     sq = '';
     sres = [];
@@ -82,8 +103,10 @@
     const q = sq.trim();
     if (!searchOpen || !q) {
       sres = [];
+      searching = false;
       return;
     }
+    searching = true;
     const t = setTimeout(async () => {
       const out: any[] = [];
       // 강화 번호(roll id): "계정-순번"
@@ -98,12 +121,31 @@
         /* 무시 */
       }
       sres = out;
+      searching = false;
     }, 150);
     return () => clearTimeout(t);
   });
   function pick(r: any) {
     r.go();
     searchOpen = false;
+  }
+  // 검색 창 안에서 Tab 이 밖으로 나가지 않게
+  function searchKeys(e: KeyboardEvent) {
+    if (e.key === 'Enter' && e.target === sinput && sres[0]) {
+      pick(sres[0]);
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const box = e.currentTarget as HTMLElement;
+    const f = [...box.querySelectorAll<HTMLElement>('input, button')];
+    const i = f.indexOf(document.activeElement as HTMLElement);
+    if (e.shiftKey && i <= 0) {
+      e.preventDefault();
+      f[f.length - 1].focus();
+    } else if (!e.shiftKey && i === f.length - 1) {
+      e.preventDefault();
+      f[0].focus();
+    }
   }
 
   const d = $derived(adm.dash);
@@ -112,17 +154,28 @@
   const halted = $derived(d ? (d.event.halted ? '전체 점검 중' : d.event.haltedLevels?.length ? `점검 ${d.event.haltedLevels.map((l: number) => '+' + l).join(' ')}` : '점검 없음') : '');
   const bad = $derived(!!d && (d.integrity?.length > 0 || d.event.halted));
   const stale = $derived(adm.refreshFailedSince > 0 && now - adm.refreshFailedSince > 30_000);
-  const menu = $derived(MENU.map((g) => ({ ...g, items: g.items.filter((x) => allowed(x[2])) })).filter((g) => g.items.length));
+  // 본 화면 권한이 없어도 그 메뉴의 창 하나라도 열 수 있으면 메뉴를 보여 준다
+  const menu = $derived(PAGES.map((p) => ({ ...p, modals: p.modals.filter((m) => allowed(m[2])) })).filter((p) => allowed(p.role) || p.modals.length));
   const S = $derived(adm.screen);
-  const curGroup = $derived(menu.find((g) => g.items.some((x) => x[0] === S)) ?? menu[0]);
-  function goGroup(g: (typeof menu)[number]) {
-    const first = g.items.find((x) => x[0] !== 'broadcast') ?? g.items[0];
-    if (first) go(first[0]);
-  }
+  const cur = $derived(menu.find((p) => p.id === S) ?? menu[0]);
+  const modalName = $derived(adm.modal ? (SCREENS[adm.modal]?.[0] ?? '') : '');
   const initial = $derived((adm.me?.name ?? '?').slice(0, 1));
 </script>
 
 <svelte:head><title>운영 콘솔 · 그래픽카드 강화 거래소</title></svelte:head>
+
+{#snippet view(id: ScreenId)}
+  {#if id === 'dash'}<Dashboard />
+  {:else if id === 'accounts'}<Accounts />
+  {:else if id === 'sanctions' || id === 'levels' || id === 'trades' || id === 'vi' || id === 'dealer'}<Market screen={id} />
+  {:else if id === 'itemstats' || id === 'shop'}<Items screen={id} />
+  {:else if id === 'aiperf' || id === 'aiknobs' || id === 'rumors'}<Ai screen={id} />
+  {:else if id === 'notice' || id === 'time' || id === 'settle'}<Event screen={id} />
+  {:else if id === 'alerts' || id === 'sessions' || id === 'audit'}<Security screen={id} />
+  {:else if id === 'adjust' || id === 'approvals'}<Adjust screen={id} />
+  {:else if id === 'system' || id === 'snapshots' || id === 'operators'}<System screen={id} />
+  {:else}<Dashboard />{/if}
+{/snippet}
 
 <div class="adm">
   {#if !ready}
@@ -146,7 +199,7 @@
           {/if}
         </div>
         <span class="grow"></span>
-        {#if allowed('staff')}<button class="srch" onclick={openSearch} aria-label="검색"><span class="hide-m">검색</span><kbd class="hide-m">⌘K</kbd><span class="only-m">🔍</span></button>{/if}
+        {#if allowed('staff')}<button class="srch" onclick={openSearch} aria-label="검색"><span class="hide-m">검색</span><kbd class="hide-m">⌘K</kbd><svg class="only-m" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg></button>{/if}
         <span class="upd hide-m" class:stale title="마지막 갱신">● {adm.refreshedAt ? clock(adm.refreshedAt) : '–'}</span>
         <div class="me">
           <span class="av" aria-hidden="true">{initial}</span>
@@ -155,46 +208,45 @@
         </div>
       </header>
       <nav class="gnav" aria-label="운영자 메뉴">
-        {#each menu as g (g.group)}
-          <button class="gt" class:on={curGroup?.group === g.group} onclick={() => goGroup(g)}>{g.group}</button>
+        {#each menu as p (p.id)}
+          <button class="gt" class:on={cur?.id === p.id} aria-current={cur?.id === p.id ? 'page' : undefined} onclick={() => go(p.id)}>{p.name}</button>
         {/each}
       </nav>
     </div>
 
     <main class="content">
-      {#if curGroup && curGroup.items.length > 1}
-        <div class="snav" role="tablist" aria-label="{curGroup.group} 화면">
-          {#each curGroup.items as [id, name]}
-            {#if id === 'broadcast'}
-              <a class="st" href="/admin/broadcast" target="_blank">{name} ↗</a>
-            {:else}
-              <button class="st" role="tab" aria-selected={S === id} class:on={S === id} onclick={() => go(id)}>{name}</button>
-            {/if}
+      {#if cur && (cur.modals.length || (cur.link && allowed(cur.link[2])))}
+        <div class="tools" role="group" aria-label="{cur.name} 도구">
+          {#each cur.modals as [id, name] (id)}
+            <button class="tool" class:on={adm.modal === id} class:hot={id === 'settle' && ph === 'closed'} aria-haspopup="dialog" onclick={() => go(id)}>{name}</button>
           {/each}
+          {#if cur.link && allowed(cur.link[2])}<a class="tool" href={cur.link[0]} target="_blank" rel="noopener">{cur.link[1]} ↗<span class="sr-only"> (새 창)</span></a>{/if}
         </div>
       {/if}
       {#key S + (adm.focusAccount ?? '')}
         <div class="screen">
-          {#if S === 'dash'}<Dashboard />
-          {:else if S === 'accounts'}<Accounts />
-          {:else if S === 'sanctions' || S === 'levels' || S === 'trades' || S === 'vi' || S === 'dealer'}<Market screen={S} />
-          {:else if S === 'itemstats' || S === 'shop'}<Items screen={S} />
-          {:else if S === 'aiperf' || S === 'aiknobs' || S === 'rumors'}<Ai screen={S} />
-          {:else if S === 'notice' || S === 'time' || S === 'settle'}<Event screen={S} />
-          {:else if S === 'alerts' || S === 'sessions' || S === 'audit'}<Security screen={S} />
-          {:else if S === 'adjust' || S === 'approvals'}<Adjust screen={S} />
-          {:else if S === 'system' || S === 'snapshots' || S === 'operators'}<System screen={S} />
-          {:else}<Dashboard />{/if}
+          {#if cur && allowed(cur.role)}
+            {@render view(S)}
+          {:else}
+            <header class="head"><h1>{cur?.name}</h1></header>
+            <p class="sub">이 화면은 권한이 더 높은 운영자만 볼 수 있어요. 위 단추로 열 수 있는 것만 쓸 수 있어요.</p>
+          {/if}
         </div>
       {/key}
     </main>
 
+    {#if adm.modal}
+      <AdminModal title={modalName} onclose={closeModal}>
+        {#key adm.modal}{@render view(adm.modal)}{/key}
+      </AdminModal>
+    {/if}
+
     {#if searchOpen}
-      <div class="scrim" role="presentation" onclick={() => (searchOpen = false)}>
-        <div class="search" role="dialog" aria-label="검색" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === 'Enter' && sres[0] && pick(sres[0])}>
+      <div class="scrim" role="presentation" onclick={closeSearch}>
+        <div class="search" role="dialog" aria-modal="true" aria-label="검색" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={searchKeys}>
           <input class="inp" bind:this={sinput} bind:value={sq} placeholder="닉네임 · 계정 번호 · 주문 번호 · 강화 번호(예: 1025-3)" aria-label="검색어" />
           {#each sres as r}<button class="sr" onclick={() => pick(r)}><b>{r.label}</b> <span class="sub">{r.sub}</span></button>{/each}
-          {#if sq.trim() && !sres.length}<div class="sub sr">찾는 중…</div>{/if}
+          {#if sq.trim() && !sres.length}<div class="sub sr" role="status">{searching ? '찾는 중…' : '찾는 결과가 없어요'}</div>{/if}
         </div>
       </div>
     {/if}
@@ -202,10 +254,10 @@
 
   <div class="toasts" aria-live="polite">
     {#each adm.toasts as t (t.id)}
-      <div class="toast" class:err={t.tone === 'err'}>
+      <div class="toast" class:err={t.tone === 'err'} role={t.tone === 'err' ? 'alert' : undefined}>
         <span>{t.text}</span>
         {#if t.audit && authed}<button class="lnk" onclick={() => { go('audit'); dismiss(t.id); }}>감사 로그</button>{/if}
-        <button class="lnk" aria-label="닫기" onclick={() => dismiss(t.id)}>✕</button>
+        <button class="lnk x" aria-label="알림 닫기" onclick={() => dismiss(t.id)}>✕</button>
       </div>
     {/each}
   </div>
@@ -229,6 +281,11 @@
     background: var(--bg);
     color: var(--text);
     font-size: 14px;
+    accent-color: var(--accent);
+  }
+  /* 남색 상단 바 위에서는 초점선을 밝게 */
+  .bar :focus-visible {
+    outline-color: #fff;
   }
   :global(:root[data-theme='dark']) .adm {
     --accent: #8c97ff;
@@ -321,7 +378,7 @@
     animation: blink 1.6s ease-in-out infinite;
   }
   .p-closing {
-    background: #d97706;
+    background: #b45309;
   }
   .p-closed {
     background: #000;
@@ -467,28 +524,33 @@
     padding: 16px 24px 48px;
     min-width: 0;
   }
-  .snav {
+  .tools {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     margin-bottom: 14px;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
-  .st {
-    padding: 7px 14px;
-    border-radius: 999px;
+  .tool {
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 9px;
     background: var(--surface);
     border: 1px solid var(--line);
-    color: var(--text-sub);
+    color: var(--text);
     font-weight: 600;
     font-size: 13px;
     white-space: nowrap;
     text-decoration: none;
+    box-shadow: var(--shadow);
   }
-  .st:hover {
-    color: var(--text);
+  .tool:hover {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    color: var(--accent);
   }
-  .st.on {
+  .tool.on,
+  .tool.hot {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-fg);
@@ -510,7 +572,7 @@
       display: none !important;
     }
     .only-m {
-      display: inline;
+      display: inline-block;
     }
     .bar {
       padding: 0 12px;
@@ -536,6 +598,11 @@
     }
     .content {
       padding: 12px 12px 40px;
+    }
+    /* 옆으로 밀리는 메뉴가 더 있다는 걸 오른쪽 끝을 흐려서 알린다 */
+    .gnav {
+      mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+      padding-right: 36px;
     }
   }
   .scrim {
@@ -592,18 +659,34 @@
     color: #fff;
     font-size: 13px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
-    border-left: 4px solid #4ade80;
     animation: fadein 0.18s ease-out;
+  }
+  .toast::before {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #4ade80;
   }
   .toast span {
     flex: 1;
   }
-  .toast.err {
-    border-left-color: #f87171;
+  .toast.err::before {
+    background: #f87171;
   }
   .lnk {
     text-decoration: underline;
     color: inherit;
+  }
+  .lnk.x {
+    text-decoration: none;
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: 6px;
+  }
+  .toast :focus-visible {
+    outline-color: #fff;
   }
 
   /* ── 운영자 화면 공용 (표는 13px 촘촘하게) ── */
@@ -670,6 +753,13 @@
     padding: 7px 10px;
     border-bottom: 1px solid var(--line);
     vertical-align: middle;
+  }
+  .adm :global(.tbl tbody tr[tabindex]) {
+    cursor: pointer;
+  }
+  .adm :global(.tbl tbody tr[tabindex]:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .adm :global(.tbl tbody tr:hover td) {
     background: var(--soft);
@@ -756,7 +846,7 @@
   .adm :global(.btn.red) {
     background: var(--danger);
     border-color: var(--danger);
-    color: #fff;
+    color: var(--on-color);
   }
   .adm :global(.link) {
     color: var(--accent);
@@ -777,7 +867,7 @@
   }
   .adm :global(.badge.bad) {
     background: var(--danger);
-    color: #fff;
+    color: var(--on-color);
   }
   .adm :global(.banner) {
     display: block;
@@ -790,7 +880,7 @@
   }
   .adm :global(.banner.red) {
     background: color-mix(in srgb, var(--danger) 18%, transparent);
-    color: var(--danger);
+    color: color-mix(in srgb, var(--danger) 80%, var(--text));
   }
   .adm :global(.banner.warn) {
     background: color-mix(in srgb, var(--warn) 20%, transparent);

@@ -78,18 +78,37 @@ export type ScreenId =
   | 'adjust' | 'approvals'
   | 'system' | 'snapshots' | 'operators';
 
-/** 9개 묶음 · 화면 · 최소 역할 */
-export const MENU: { group: string; items: [ScreenId, string, OpRole][] }[] = [
-  { group: '대시보드', items: [['dash', '실시간 현황', 'observer'], ['broadcast', '송출 화면', 'observer']] },
-  { group: '참가자', items: [['accounts', '참가자 목록·상세', 'staff'], ['sanctions', '제재 기록', 'staff']] },
-  { group: '시장', items: [['levels', '종목 현황', 'operator'], ['trades', '체결·주문 조회', 'staff'], ['vi', 'VI·가격 제한', 'operator'], ['dealer', '중고 매입상', 'operator']] },
-  { group: '아이템', items: [['itemstats', '아이템 현황', 'operator'], ['shop', '상점 운영', 'operator']] },
-  { group: 'AI', items: [['aiperf', '성향별 성과', 'operator'], ['aiknobs', '조절·비상 정지', 'operator'], ['rumors', '시장 소문', 'operator']] },
-  { group: '이벤트', items: [['notice', '공지·소식', 'staff'], ['time', '이벤트 시간', 'operator'], ['settle', '마감 정산', 'chief']] },
-  { group: '보안', items: [['alerts', '경보 처리함', 'staff'], ['sessions', '접속·세션', 'operator'], ['audit', '감사 로그', 'observer']] },
-  { group: '보정', items: [['adjust', '지급·회수 요청', 'chief'], ['approvals', '승인 대기열', 'chief']] },
-  { group: '시스템', items: [['system', '서버 상태', 'operator'], ['snapshots', '스냅샷', 'chief'], ['operators', '운영자 계정', 'chief']] },
+/**
+ * 위쪽 메뉴 6개. 각 메뉴는 본 화면 하나와, 위쪽 버튼으로 여는 창(모달)들로 이뤄진다.
+ * [화면 id, 이름, 최소 역할]
+ */
+export type PageDef = { id: ScreenId; name: string; role: OpRole; modals: [ScreenId, string, OpRole][]; link?: [string, string, OpRole] };
+export const PAGES: PageDef[] = [
+  {
+    id: 'dash',
+    name: '현황',
+    role: 'observer',
+    modals: [['notice', '공지 보내기', 'staff'], ['time', '이벤트 시간', 'operator'], ['settle', '마감 정산', 'chief']],
+    link: ['/admin/broadcast', '송출 화면', 'observer'],
+  },
+  { id: 'accounts', name: '참가자', role: 'staff', modals: [['sanctions', '제재 기록', 'staff'], ['adjust', '지급·회수', 'chief'], ['approvals', '승인 대기', 'chief']] },
+  {
+    id: 'levels',
+    name: '시장',
+    role: 'operator',
+    modals: [['trades', '체결 조회', 'staff'], ['vi', 'VI 설정', 'operator'], ['dealer', '중고 매입상', 'operator'], ['itemstats', '아이템 현황', 'operator'], ['shop', '상점 운영', 'operator']],
+  },
+  { id: 'aiperf', name: 'AI', role: 'operator', modals: [['aiknobs', '조절·비상 정지', 'operator'], ['rumors', '시장 소문', 'operator']] },
+  { id: 'alerts', name: '보안', role: 'staff', modals: [['sessions', '접속·세션', 'operator'], ['audit', '감사 로그', 'observer']] },
+  { id: 'system', name: '시스템', role: 'operator', modals: [['snapshots', '스냅샷', 'chief'], ['operators', '운영자 계정', 'chief']] },
 ];
+/** 창(모달)으로 여는 화면 → 그 창이 뜨는 본 화면 */
+export const MODAL_HOST: Partial<Record<ScreenId, ScreenId>> = Object.fromEntries(PAGES.flatMap((p) => p.modals.map((m) => [m[0], p.id])));
+/** 화면 id → [이름, 최소 역할] (본 화면과 창 모두) */
+export const SCREENS: Partial<Record<ScreenId, [string, OpRole]>> = Object.fromEntries(
+  PAGES.flatMap((p) => [[p.id, [p.name, p.role]], ...p.modals.map((m) => [m[0], [m[1], m[2]]])]),
+);
+
 
 export function downloadText(name: string, text: string, type = 'text/csv') {
   const blob = new Blob(['\ufeff' + text], { type: type + ';charset=utf-8' });

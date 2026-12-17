@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { admin, poll, run, ask, go } from './store.svelte';
+  import { admin, poll, run, ask, go, onEnter } from './store.svelte';
   import { won, pct, clock, chg } from '$lib/format';
   import { downloadText, csvCell } from '$lib/admin';
   let { screen }: { screen: 'levels' | 'trades' | 'vi' | 'dealer' | 'sanctions' } = $props();
@@ -144,7 +144,7 @@
               <td class="sub">{SRC[r.valSource] ?? r.valSource ?? '–'}</td>
               <td class="r num">{won(r.supply)}</td>
               <td class="r num">{r.viLeftMs ? Math.ceil(r.viLeftMs / 1000) + '초' : ''}</td>
-              <td><label class="sw"><input type="checkbox" checked={r.halted} disabled={lv.haltAll} onchange={(e) => { e.currentTarget.checked = r.halted; toggleHalt(r); }} /> {r.halted ? '점검 중' : ''}</label></td>
+              <td><label class="sw"><input type="checkbox" aria-label="+{r.level} 점검" checked={r.halted} disabled={lv.haltAll} onchange={(e) => { e.currentTarget.checked = r.halted; toggleHalt(r); }} /> {r.halted ? '점검 중' : ''}</label></td>
             </tr>
           {/each}
         </tbody>
@@ -170,7 +170,7 @@
         <thead><tr><th>시각</th><th>종목</th><th class="r">가격</th><th class="r">수량</th><th>산 사람</th><th>판 사람</th><th class="r">시세 대비</th></tr></thead>
         <tbody>
           {#each trades as t (t.id)}
-            <tr class:on={picked?.id === t.id} onclick={() => (picked = t)}>
+            <tr class:on={picked?.id === t.id} tabindex="0" aria-selected={picked?.id === t.id} onclick={() => (picked = t)} onkeydown={onEnter(() => (picked = t))}>
               <td class="sub">{clock(t.at)}</td><td>+{t.level}</td><td class="r num">{won(t.price)}</td><td class="r num">{t.qty}</td>
               <td>{t.buyer} <span class="sub">#{t.buyAcc}</span></td><td>{t.seller} <span class="sub">#{t.sellAcc}</span></td>
               <td class="r num" class:redt={Math.abs(t.deviation) >= 0.2}>{chg(t.deviation)}</td>
@@ -220,7 +220,7 @@
       <thead><tr><th>시각</th><th>참가자</th><th>조치</th><th>사유</th><th>운영자</th></tr></thead>
       <tbody>
         {#each sanc as s}
-          <tr onclick={() => go('accounts', { account: s.accountId })}><td class="sub">{clock(s.at)}</td><td>{s.nickname} <span class="sub">#{s.accountId}</span></td><td>{s.action}{s.before ? ` (${s.before} → ${s.after})` : ''}</td><td>{s.reason || '–'}</td><td>{s.by}</td></tr>
+          <tr tabindex="0" onclick={() => go('accounts', { account: s.accountId })} onkeydown={onEnter(() => go('accounts', { account: s.accountId }))}><td class="sub">{clock(s.at)}</td><td>{s.nickname} <span class="sub">#{s.accountId}</span></td><td>{s.action}{s.before ? ` (${s.before} → ${s.after})` : ''}</td><td>{s.reason || '–'}</td><td>{s.by}</td></tr>
         {:else}<tr><td colspan="5" class="sub">없음</td></tr>{/each}
       </tbody>
     </table>
