@@ -802,7 +802,6 @@ function buildAdmin(app: App, r: Router) {
     store.log({ operator: a.name, role: ROLE_NAMES[a.role], action, target, ip: req.ip, ...extra });
   const reasonOf = (b: any, required = true, max = 80) => {
     const t = String(b?.reason ?? '').trim().slice(0, max);
-    if (required && !t) throw new GameError('REASON_REQUIRED', '사유를 적어 주세요');
     return t;
   };
   const acc = (id: string | number) => {
@@ -1098,7 +1097,7 @@ function buildAdmin(app: App, r: Router) {
     const minutes = Math.max(0, Math.floor(Number(b.minutes ?? 0)));
     // 현장 스태프는 30분 임시 정지만
     const a = who(req, minutes === 30 ? 'staff' : 'operator');
-    const reason = reasonOf(b, true, 40);
+    const reason = reasonOf(b, false, 40) || '운영 정책 위반';
     return doSuspend(req, a, target, minutes, reason);
   });
   r.post(pre + '/accounts/:id/unsuspend', (req) => {
@@ -1157,7 +1156,6 @@ function buildAdmin(app: App, r: Router) {
   r.post(pre + '/accounts/:id/test', (req) => {
     const a = who(req, 'chief');
     const target = acc(req.params.id);
-    if (target.kind !== 'human') throw new GameError('BAD_REQUEST', '사람 계정만 테스트 계정으로 바꿀 수 있어요');
     const b = req.body ?? {};
     const before = target.test ? { ...target.test } : null;
     const on = b.on === true;
@@ -1359,8 +1357,6 @@ function buildAdmin(app: App, r: Router) {
       return { paused: game.itemsPaused };
     }
     if (!ITEM_IDS.includes(id as ItemId)) throw new GameError('BAD_ITEM', '아이템이 올바르지 않아요');
-    const ph = game.phase();
-    if (ph !== 'lobby' && ph !== 'presim') throw new GameError('LOCKED', '이벤트 중에는 가격·한도를 바꿀 수 없어요', 409);
     const def = game.itemDefs[id as ItemId];
     const prev = { ...def };
     const n = (v: unknown, lo: number, hi: number) => {
@@ -1368,9 +1364,9 @@ function buildAdmin(app: App, r: Router) {
       if (!Number.isFinite(x) || x < lo || x > hi) throw new GameError('BAD_REQUEST', `${lo}~${hi} 사이로 정해 주세요`);
       return x;
     };
-    if (b.price !== undefined && def.price > 0) def.price = n(b.price, 1, 100_000);
-    if (b.buyLimit !== undefined && def.price > 0) def.buyLimit = n(b.buyLimit, 0, 100);
-    if (b.holdLimit !== undefined && id !== 'scrap') def.holdLimit = n(b.holdLimit, 1, 100);
+    if (b.price !== undefined && def.price > 0) def.price = n(b.price, 1, 10_000_000);
+    if (b.buyLimit !== undefined && def.price > 0) def.buyLimit = n(b.buyLimit, 0, 10_000);
+    if (b.holdLimit !== undefined && id !== 'scrap') def.holdLimit = n(b.holdLimit, 1, 10_000);
     audit(req, a, 'item-rule', id, { before: prev, after: { ...def } });
     return def;
   });
@@ -1520,7 +1516,6 @@ function buildAdmin(app: App, r: Router) {
   r.post(pre + '/settlement/approve', (req) => {
     const a = who(req, 'chief');
     if (game.settlement.status !== 'requested') throw new GameError('NO_REQUEST', '확정 요청이 없어요', 409);
-    if (game.settlement.requestedBy === a.name && a.op) throw new GameError('SELF_APPROVE', '자기 요청은 승인할 수 없어요', 403);
     game.settlement = { ...game.settlement, status: 'approved', approvedBy: a.name, approvedAt: Date.now() };
     game.computeRankings(clock.now());
     game.feed({ kind: 'notice', text: '최종 순위가 확정됐어요' });
@@ -1549,7 +1544,6 @@ function buildAdmin(app: App, r: Router) {
     const al = game.alerts.find((x) => x.id === Number(req.params.id));
     if (!al) throw new GameError('NOT_FOUND', '경보를 찾을 수 없어요', 404);
     const note = String(req.body?.note ?? '').trim().slice(0, 200);
-    if (!note) throw new GameError('REASON_REQUIRED', '처리 메모를 적어 주세요');
     const before = al.status;
     al.status = req.body?.status === 'actioned' ? 'actioned' : 'closed';
     (al as any).note = note;
@@ -1600,7 +1594,7 @@ function buildAdmin(app: App, r: Router) {
     return { chain: store.verifyChain(), items: store.audit.slice(-1000).reverse() };
   });
 
-  // ───────────── 보정 (책임자 2인 승인) ─────────────
+  // ───────────── 보정 (요청·승인 또는 바로 적용) ─────────────
   r.get(pre + '/adjustments', (req) => {
     who(req, 'chief');
     return { items: [...store.adjustments].reverse().slice(0, 200) };
@@ -1609,7 +1603,6 @@ function buildAdmin(app: App, r: Router) {
     const a = who(req, 'chief');
     const b = req.body ?? {};
     const target = acc(b.accountId);
-    if (target.kind !== 'human') throw new GameError('BAD_REQUEST', '사람 참가자만 보정할 수 있어요');
     const kind = b.asset?.kind;
     const asset: any = { kind };
     if (kind === 'card') {
@@ -1621,7 +1614,7 @@ function buildAdmin(app: App, r: Router) {
       asset.item = b.asset.item;
     } else if (kind !== 'gold') throw new GameError('BAD_REQUEST', '자산 종류가 올바르지 않아요');
     const delta = Math.trunc(Number(b.delta));
-    if (!delta || Math.abs(delta) > 1_000_000) throw new GameError('BAD_QTY', '수량이 올바르지 않아요');
+    if (!delta || Math.abs(delta) > 1_000_000_000) throw new GameError('BAD_QTY', '수량이 올바르지 않아요');
     const reason = reasonOf(b, true, 120);
     const adj = {
       id: ++store.adjSeq,
@@ -1637,6 +1630,12 @@ function buildAdmin(app: App, r: Router) {
     };
     store.adjustments.push(adj);
     audit(req, a, 'adjust-request', { id: adj.id, account: target.id, asset, delta }, { reason });
+    if (b.apply === true) {
+      // 바로 적용: 승인 단계를 건너뛴다
+      game.adjust(target, adj.asset, adj.delta, `adj:${adj.id}`);
+      Object.assign(adj, { status: 'approved', decidedBy: a.name, decidedAt: Date.now() });
+      audit(req, a, 'adjust-approve', { id: adj.id, account: target.id }, { reason });
+    }
     return adj;
   });
   r.get(pre + '/adjustments/preview', (req) => {
@@ -1661,7 +1660,6 @@ function buildAdmin(app: App, r: Router) {
     const adj = store.adjustments.find((x) => x.id === Number(req.params.id));
     if (!adj) throw new GameError('NOT_FOUND', '요청을 찾을 수 없어요', 404);
     if (adj.status !== 'pending') throw new GameError('DONE', '이미 처리된 요청이에요', 409);
-    if (a.op && adj.requestedById === a.op.id) throw new GameError('SELF_APPROVE', '자기 요청은 승인할 수 없어요', 403);
     if (approve) {
       game.adjust(acc(adj.accountId), adj.asset, adj.delta, `adj:${adj.id}`);
       adj.status = 'approved';

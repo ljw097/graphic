@@ -45,9 +45,10 @@ export function dismiss(id: number) {
   adm.toasts = adm.toasts.filter((x) => x.id !== id);
 }
 
-/** 확인 창. 단계: 확인만 / 문구 입력 / (2인 승인은 서버가 처리) */
+/** 확인 창 */
 export function ask(o: Omit<ConfirmReq, 'resolve'>): Promise<{ ok: boolean; reason: string }> {
-  return new Promise((resolve) => (adm.confirm = { ...o, resolve }));
+  // 문구 입력·필수 사유 없이 한 번 확인만 한다
+  return new Promise((resolve) => (adm.confirm = { ...o, phrase: undefined, reason: o.reason ? 'optional' : undefined, resolve }));
 }
 
 export const role = () => adm.me?.role;

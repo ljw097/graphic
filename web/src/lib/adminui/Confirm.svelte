@@ -60,8 +60,9 @@
     width: min(460px, calc(100vw - 32px));
     background: var(--surface);
     color: var(--text);
-    border-radius: 14px;
-    padding: 20px;
+    border-radius: 16px;
+    padding: 22px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
     display: flex;
     flex-direction: column;
     gap: 12px;

@@ -187,16 +187,14 @@ test('정지하면 기존 토큰·웹소켓 티켓·토큰 갱신이 모두 정�
   const bearer = { authorization: 'Bearer ' + access };
   assert.equal((await call('GET', '/api/v1/me/summary', { headers: bearer })).status, 200);
   const id = (enter.body as any).account.id;
-  // 사유 없이는 정지할 수 없다
-  const noReason = await call('POST', `/admin/v1/accounts/${id}/suspend`, { headers: { authorization: 'Bearer ' + token }, body: {} });
-  assert.equal(noReason.status, 400);
-  const s = await call('POST', `/admin/v1/accounts/${id}/suspend`, { headers: { authorization: 'Bearer ' + token }, body: { reason: '다계정 의심' } });
+  // 사유는 적지 않아도 된다
+  const s = await call('POST', `/admin/v1/accounts/${id}/suspend`, { headers: { authorization: 'Bearer ' + token }, body: {} });
   assert.equal(s.status, 200);
   assert.equal((s.body as any).liveConnections, 0);
   const me = await call('GET', '/api/v1/me/summary', { headers: bearer });
   assert.equal(me.status, 403);
   assert.equal((me.body as any).code, 'SUSPENDED');
-  assert.equal((me.body as any).details.reason, '다계정 의심');
+  assert.equal((me.body as any).details.reason, '운영 정책 위반', '사유가 없으면 기본 문구');
   assert.equal((await call('POST', '/api/v1/ws/ticket', { headers: bearer })).status, 403);
   const ref = await call('POST', '/api/v1/auth/refresh', { cookies: { rt } });
   assert.equal(ref.status, 403);
@@ -208,7 +206,7 @@ test('정지하면 기존 토큰·웹소켓 티켓·토큰 갱신이 모두 정�
   assert.ok(app.admin!.audit.some((e) => e.action === 'suspend'));
 });
 
-test('운영자 역할: 첫 계정은 토큰으로 만들고, 그 뒤 토큰은 보기만. 역할별로 막히고 본인 보정은 승인 못 한다', async () => {
+test('운영자 역할: 첫 계정은 토큰으로 만들고, 그 뒤 토큰은 보기만. 역할별로 막히고, 보정은 본인이 승인하거나 바로 적용할 수 있다', async () => {
   const token = 'roles-test-token-0123456789abcdefghijklm';
   const { app, call, dir } = makeApp({ adminToken: token });
   const T = { authorization: 'Bearer ' + token };
@@ -236,14 +234,19 @@ test('운영자 역할: 첫 계정은 토큰으로 만들고, 그 뒤 토큰은 
   assert.equal((await call('POST', `/admin/v1/accounts/${p.id}/suspend`, { headers: S, body: { reason: '확인', minutes: 0 } })).status, 403);
   assert.equal((await call('POST', `/admin/v1/accounts/${p.id}/suspend`, { headers: S, body: { reason: '확인', minutes: 30 } })).status, 200);
   assert.ok(p.suspendUntil! > Date.now());
-  // 보정: 요청한 사람은 승인 못 하고, 다른 책임자가 승인하면 반영
+  // 보정: 요청만으로는 반영되지 않고, 승인하면 반영(요청한 본인도 승인 가능)
   const req = await call('POST', '/admin/v1/adjustments', { headers: C1, body: { accountId: p.id, asset: { kind: 'gold' }, delta: 1000, reason: '오류 보상' } });
   assert.equal(req.status, 200);
   const adjId = (req.body as any).id;
   assert.equal(p.gold, 10_000, '요청만으로는 반영되지 않는다');
-  assert.equal((await call('POST', `/admin/v1/adjustments/${adjId}/approve`, { headers: C1 })).status, 403);
-  assert.equal((await call('POST', `/admin/v1/adjustments/${adjId}/approve`, { headers: C2 })).status, 200);
+  assert.equal((await call('POST', `/admin/v1/adjustments/${adjId}/approve`, { headers: C1 })).status, 200);
   assert.equal(p.gold, 11_000);
+  assert.equal((await call('POST', `/admin/v1/adjustments/${adjId}/approve`, { headers: C2 })).status, 409, '두 번 승인되지 않는다');
+  // 바로 적용: 사유 없이도 즉시 반영
+  const now = await call('POST', '/admin/v1/adjustments', { headers: C2, body: { accountId: p.id, asset: { kind: 'gold' }, delta: 500, apply: true } });
+  assert.equal(now.status, 200);
+  assert.equal((now.body as any).status, 'approved');
+  assert.equal(p.gold, 11_500);
   assert.deepEqual(app.game.checkIntegrity(), []);
   // 감사 로그: 계정 이름이 남고, 파일에 저장돼 다시 읽어도 사슬이 이어진다
   const names = new Set(app.admin!.audit.map((e) => e.operator));

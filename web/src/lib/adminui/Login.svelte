@@ -42,7 +42,7 @@
 
 <div class="login">
   <form class="box" onsubmit={(e) => { e.preventDefault(); mode === 'login' ? login() : boot(); }}>
-    <h1>운영자 {mode === 'login' ? '로그인' : '첫 계정 만들기'}</h1>
+    <div class="lhead"><span class="logo" aria-hidden="true">GPU</span><div><h1>운영 콘솔</h1><div class="sub">{mode === 'login' ? '운영자 로그인' : '첫 책임자 계정 만들기'}</div></div></div>
     {#if mode === 'boot'}
       <p class="sub">서버의 ADMIN_TOKEN으로 첫 책임자 계정을 만들어요. 그 뒤로는 개인 계정으로만 들어와요.</p>
       <input class="inp" type="password" placeholder="ADMIN_TOKEN" bind:value={token} autocomplete="off" aria-label="ADMIN_TOKEN" />
@@ -62,20 +62,45 @@
     display: grid;
     place-items: center;
     padding: 16px;
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(109, 124, 255, 0.35), transparent 60%),
+      radial-gradient(700px 500px at 110% 110%, rgba(123, 79, 214, 0.3), transparent 60%),
+      #121629;
   }
   .box {
-    width: min(380px, 100%);
+    width: min(400px, 100%);
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 24px;
-    border-radius: 14px;
+    padding: 28px;
+    border-radius: 18px;
     background: var(--surface);
     border: 1px solid var(--line);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35);
+  }
+  .lhead {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 800;
+    color: #fff;
+    background: linear-gradient(135deg, #6d7cff, #4c5bd4 55%, #7b4fd6);
   }
   h1 {
-    margin: 0 0 6px;
+    margin: 0;
     font-size: 20px;
+  }
+  .inp {
+    height: 44px !important;
   }
   .big {
     height: 46px;

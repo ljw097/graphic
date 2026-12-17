@@ -87,7 +87,7 @@
   .kpis {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 8px;
+    gap: 10px;
   }
   @media (max-width: 900px) {
     .kpis {
@@ -95,27 +95,52 @@
     }
   }
   .kpi {
+    position: relative;
     text-align: left;
-    padding: 10px 12px;
-    border-radius: 10px;
+    padding: 12px 14px 12px 16px;
+    border-radius: 12px;
     background: var(--surface);
     border: 1px solid var(--line);
+    box-shadow: var(--shadow);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
+    overflow: hidden;
+    transition: transform 0.12s, border-color 0.12s;
+  }
+  .kpi::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 10px;
+    bottom: 10px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent);
+    opacity: 0.55;
+  }
+  .kpi:hover {
+    transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
   }
   .kpi span {
     font-size: 12px;
     color: var(--text-sub);
   }
   .kpi b {
-    font-size: 17px;
+    font-size: 19px;
+    font-weight: 800;
     font-variant-numeric: tabular-nums;
   }
   .charts {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: 10px;
+  }
+  @media (max-width: 700px) {
+    .charts {
+      grid-template-columns: 1fr;
+    }
   }
   .side {
     display: flex;

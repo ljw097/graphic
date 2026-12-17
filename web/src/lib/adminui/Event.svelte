@@ -80,7 +80,7 @@
   }
   const SRC: Record<string, string> = { auction: '경매 체결', vwap: '30분 VWAP', mid: '중간 호가', bid: '팔면 받는 값', cost: '들어간 비용' };
   async function request() {
-    const a = await ask({ title: '최종 순위 확정 요청', effect: '다른 책임자가 승인하면 참가자 결과 화면이 확정돼요' });
+    const a = await ask({ title: '최종 순위 확정 요청', effect: '승인하면 참가자 결과 화면이 확정돼요' });
     if (a.ok) await run('확정 요청', () => admin('/settlement/request', { method: 'POST' }));
     loadSt();
   }
@@ -149,9 +149,8 @@
       {#if st.settlement.approvedBy}<div class="sub">승인 {st.settlement.approvedBy} · {clock(st.settlement.approvedAt)}</div>{/if}
       <div class="row gap" style="margin-top:8px">
         <button class="btn primary" disabled={st.phase !== 'closed' || st.settlement.status !== 'none'} onclick={request}>확정 요청</button>
-        <button class="btn red" disabled={st.settlement.status !== 'requested' || st.settlement.requestedBy === adm.me?.name} onclick={approve}>승인</button>
+        <button class="btn red" disabled={st.settlement.status !== 'requested'} onclick={approve}>승인</button>
       </div>
-      {#if st.settlement.status === 'requested' && st.settlement.requestedBy === adm.me?.name}<div class="sub">내가 낸 요청은 다른 책임자가 승인해요</div>{/if}
       {#if st.phase !== 'closed'}<div class="sub">이벤트가 끝난 뒤에 확정할 수 있어요</div>{/if}
     </div>
     <div class="grid2">

@@ -281,7 +281,7 @@
             {/if}
             {#if allowed('operator')}<button class="btn big" onclick={forceLogout}>강제 로그아웃</button>{/if}
             {#if allowed('chief')}<button class="btn big" onclick={() => go('adjust', { account: det.id })}>보정 요청</button>{/if}
-            {#if allowed('chief') && det.kind === 'human'}
+            {#if allowed('chief')}
               <div class="testbox">
                 <b>테스트 계정</b>
                 {#if det.test}<small class="sub">켬 · {det.test.by} · {clock(det.test.at)}</small>{/if}
@@ -313,7 +313,7 @@
 <style>
   .wrap {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
   .wrap.has {
@@ -321,7 +321,7 @@
   }
   @media (max-width: 1100px) {
     .wrap.has {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .wrap.has .listcol {
       display: none;
@@ -332,6 +332,13 @@
     flex-wrap: wrap;
     gap: 6px;
     margin-bottom: 8px;
+  }
+  @media (max-width: 600px) {
+    .filters .grow {
+      flex: 1 1 100%;
+      min-width: 0;
+      box-sizing: border-box;
+    }
   }
   .grow {
     flex: 1;
@@ -391,7 +398,7 @@
   }
   .actions {
     position: sticky;
-    top: 60px;
+    top: 116px;
     align-self: start;
     display: flex;
     flex-direction: column;

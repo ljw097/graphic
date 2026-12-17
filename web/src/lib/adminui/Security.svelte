@@ -84,8 +84,8 @@
         {#if sel.note}<div class="sub">처리: {sel.by} · {sel.note}</div>{/if}
         {#if sel.status === 'open'}
           {#if allowed('operator')}
-            <textarea class="inp ta" bind:value={note} maxlength="200" placeholder="처리 메모 (필수)" aria-label="처리 메모"></textarea>
-            <div class="row gap"><button class="btn" disabled={!note.trim()} onclick={() => decide('closed')}>정상으로 판단</button><button class="btn red" disabled={!note.trim()} onclick={() => decide('actioned')}>조치함</button></div>
+            <textarea class="inp ta" bind:value={note} maxlength="200" placeholder="처리 메모 (선택)" aria-label="처리 메모"></textarea>
+            <div class="row gap"><button class="btn" onclick={() => decide('closed')}>정상으로 판단</button><button class="btn red" onclick={() => decide('actioned')}>조치함</button></div>
           {:else}
             <div class="sub">처리는 운영자 이상만 할 수 있어요</div>
           {/if}

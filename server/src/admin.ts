@@ -62,9 +62,8 @@ export interface Adjustment {
   rejectReason?: string;
 }
 
-/** 세션 30분, 입력 없이 10분이면 잠금(비밀번호만 다시 물음) */
-export const SESSION_TTL = 30 * 60_000;
-export const IDLE_LOCK = 10 * 60_000;
+/** 세션 12시간. 입력이 없어도 잠그지 않음 */
+export const SESSION_TTL = 12 * 60 * 60_000;
 
 const hashPass = (pw: string, salt = crypto.randomBytes(16).toString('hex')) => ({
   hash: crypto.scryptSync(pw, salt, 32, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }).toString('hex'),
@@ -152,7 +151,7 @@ export class AdminStore {
     op.lastLoginAt = now;
     return { token, op, expiresAt: now + SESSION_TTL };
   }
-  /** 세션 확인. 입력 없이 10분이면 'ADMIN_IDLE'(비밀번호만 다시), 30분이 지나면 다시 로그인 */
+  /** 세션 확인. 12시간이 지나면 다시 로그인 */
   session(token: string, touch = true) {
     const s = this.sessions.get(sha(token));
     if (!s) return null;
@@ -166,7 +165,6 @@ export class AdminStore {
       this.sessions.delete(s.token);
       return null;
     }
-    if (now - s.lastActive > IDLE_LOCK) throw new GameError('ADMIN_IDLE', '10분 동안 입력이 없어 잠겼어요. 비밀번호를 다시 넣어 주세요', 401);
     if (touch) s.lastActive = now;
     return { s, op };
   }
