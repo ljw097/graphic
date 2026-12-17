@@ -71,6 +71,10 @@ export interface LevelStats {
 export class LevelMarket {
   book: Book;
   trades: Trade[] = []; // 최근 60분
+  /** 평가가의 출처: 5분 VWAP / 중간 호가 / 지금 팔면 받는 값 / 들어간 비용 */
+  valSource: 'vwap' | 'mid' | 'bid' | 'cost' = 'cost';
+  /** 마감가의 근거: 경매 체결 / 30분 VWAP / 다음 규칙 */
+  finalSource: string | null = null;
   last = 0;
   lastAt = 0;
   ref: number;
@@ -434,8 +438,15 @@ export class Exchange {
       const before = lm.trades.length;
       const p = this.uncross(l);
       let price = p && qualifies(lm.trades.slice(before)) ? p : 0;
-      if (!price) price = Math.round(this.qualifiedVwap(lm, 30 * 60_000, now));
-      if (!price) price = this.valuationOf(lm, now);
+      lm.finalSource = 'auction';
+      if (!price) {
+        price = Math.round(this.qualifiedVwap(lm, 30 * 60_000, now));
+        lm.finalSource = 'vwap30';
+      }
+      if (!price) {
+        price = this.valuationOf(lm, now);
+        lm.finalSource = lm.valSource;
+      }
       prices.push(price);
       lm.valuation = price; // 다음 단계의 대체 평가가 이 값을 쓴다
     }
@@ -515,11 +526,21 @@ export class Exchange {
   valuationOf(lm: LevelMarket, now: number): number {
     if (this.finalPrices) return this.finalPrices[lm.level];
     const q5 = this.qualifiedVwap(lm, 5 * 60_000, now);
-    if (q5) return Math.round(q5);
+    if (q5) {
+      lm.valSource = 'vwap';
+      return Math.round(q5);
+    }
     const b = lm.book.bestBid();
     const a = lm.book.bestAsk();
-    if (b && a && (a - b) / b <= 0.1) return Math.round((a + b) / 2);
-    if (b) return Math.max(1, b - fee(b));
+    if (b && a && (a - b) / b <= 0.1) {
+      lm.valSource = 'mid';
+      return Math.round((a + b) / 2);
+    }
+    if (b) {
+      lm.valSource = 'bid';
+      return Math.max(1, b - fee(b));
+    }
+    lm.valSource = 'cost';
     return this.costFloor(lm.level);
   }
 

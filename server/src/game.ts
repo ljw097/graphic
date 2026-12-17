@@ -39,6 +39,15 @@ import {
   isOnTick,
   roundToTick,
   tickSize,
+  ITEMS,
+  ITEM_IDS,
+  CRAFT,
+  BOX_TABLE,
+  thermalUse,
+  scrapDrop,
+  appliedP,
+  type ItemId,
+  type ItemDef,
 } from './rules.ts';
 import { clock } from './clock.ts';
 import { GameError } from './util.ts';
@@ -50,12 +59,35 @@ export interface EnhanceLog {
   rollId: string;
   accountId: number;
   from: number;
-  result: 'success' | 'burned';
+  /** 결과 단계 (성공 from+1, 쿨러 from-1, 타버림 null) */
+  to: number | null;
+  result: 'success' | 'cooled' | 'burned';
   cost: number;
   nonce: number;
   roll: number;
   at: number;
   lostValue: number;
+  /** 쓴 아이템 (그리스 개수, 쿨러 0/1) */
+  items: { thermal: number; cooler: number };
+  /** 비교에 쓴 확률 (그리스 적용 후) */
+  pApplied: number;
+  /** 떨어진 부품 조각 */
+  scrap: number;
+}
+
+export interface EnhanceItems {
+  thermal?: boolean;
+  cooler?: boolean;
+}
+
+export interface ItemStats {
+  issued: Record<ItemId, number>;
+  consumed: Record<ItemId, number>;
+  coolerSaves: number;
+  box: Record<ItemId, number>;
+  shopGold: number;
+  /** 1분 묶음: 쿨러 발동 · 그리스 사용 */
+  timeline: { t: number; cooled: number; thermal: number }[];
 }
 
 export interface FillView {
@@ -91,6 +123,19 @@ export interface RankEntry {
 
 const STAFF = new Set(['moderator', 'admin', 'superadmin']);
 
+export function boxRoll(seedHex: string, accountId: number, round: number) {
+  const h = crypto.createHmac('sha256', Buffer.from(seedHex, 'hex')).update(`box:${accountId}:${round}`).digest();
+  return h.readUIntBE(0, 6) / 2 ** 48;
+}
+export function boxItem(roll: number): ItemId {
+  let acc = 0;
+  for (const r of BOX_TABLE) {
+    acc += r.p;
+    if (roll < acc) return r.item;
+  }
+  return BOX_TABLE[BOX_TABLE.length - 1].item;
+}
+
 /** 결과 = HMAC-SHA256(서버 시드, "계정id:강화번호") 앞 48비트 / 2^48 */
 /** 사람 강화 번호 기록 파일 이름 (DATA_DIR 아래) */
 export const NONCE_JOURNAL = 'enhance-nonce.log';
@@ -122,6 +167,36 @@ export class Game extends EventEmitter implements ExchangeHost {
   haltStartedAt = 0;
   extendedMs = 0;
   dealerPaused = false;
+  /** 운영자가 멈춘 아이템 기능 */
+  itemsPaused = { shop: false, craft: false, box: false };
+  /** 아이템 규칙 (가격·한도는 개장 전에만 바꿀 수 있다) */
+  itemDefs: Record<ItemId, ItemDef> = JSON.parse(JSON.stringify(ITEMS));
+  itemStats: ItemStats = {
+    issued: { thermal: 0, cooler: 0, scrap: 0 },
+    consumed: { thermal: 0, cooler: 0, scrap: 0 },
+    coolerSaves: 0,
+    box: { thermal: 0, cooler: 0, scrap: 0 },
+    shopGold: 0,
+    timeline: [],
+  };
+  /** 사람이 시장에서 판 카드: 단계별 누적과 1분 묶음 (송출 화면의 평균 매도 단계) */
+  sellByLevel: number[] = new Array(LEVELS).fill(0);
+  sellBuckets: { t: number; byLevel: number[] }[] = [];
+  /** 1분마다 기록한 사람 총자산 (송출 화면 추이) */
+  series: { t: number[]; byAcc: Record<number, number[]> } = { t: [], byAcc: {} };
+  /** 최종 순위 확정 (책임자 2인 승인) */
+  settlement: { status: 'none' | 'requested' | 'approved'; requestedBy?: string; requestedAt?: number; approvedBy?: string; approvedAt?: number } = {
+    status: 'none',
+  };
+  /** 제재 기록 (정지·해제·PIN 초기화·닉네임 변경) */
+  sanctions: { at: number; accountId: number; nickname: string; action: string; reason: string; by: string; [k: string]: unknown }[] = [];
+  /** 운영자 화면 추이 (메모리) */
+  dashTrend?: { t: number; money: number; fees: number; shop: number; online: number; aiShare: number }[];
+  sysTrend?: { t: number; lag: number; rss: number; ws: number }[];
+  lagSamples?: number[];
+  lagTimer?: ReturnType<typeof setInterval>;
+  /** 웹소켓 게이트웨이가 채워 준다: 계정의 지금 열린 연결 수 */
+  liveConnections: (id: number) => number = () => 0;
   bonusRounds = 0;
   refRounds = 0;
   lastPhase: Phase = 'presim';
@@ -343,7 +418,7 @@ export class Game extends EventEmitter implements ExchangeHost {
 
   // ───────────────────────── 강화 ─────────────────────────
 
-  enhance(acc: Account, level: number): EnhanceLog {
+  enhance(acc: Account, level: number, use: EnhanceItems = {}): EnhanceLog {
     this.canAct(acc);
     const ph = this.phase();
     if (acc.kind === 'human' ? ph !== 'open' : ph !== 'open' && ph !== 'lobby' && ph !== 'presim')
@@ -353,6 +428,21 @@ export class Game extends EventEmitter implements ExchangeHost {
     if (acc.cards[level] < 1) throw new GameError('INSUFFICIENT_CARDS', `+${level} 카드가 없어요`);
     const cost = ENHANCE_COST[level];
     if (acc.gold < cost) throw new GameError('INSUFFICIENT_GOLD', '골드가 부족해요', 400, { need: cost });
+    // 아이템: 확인을 모두 마친 뒤에만 강화 번호를 쓴다 (거부되면 아이템도 그대로)
+    const useThermal = use.thermal === true;
+    const useCooler = use.cooler === true;
+    const thermalN = useThermal ? thermalUse(level) : 0;
+    if (useThermal || useCooler) {
+      const T = this.itemDefs.thermal;
+      const C = this.itemDefs.cooler;
+      if (useThermal && (level < T.minLevel || level > T.maxLevel))
+        throw new GameError('ITEM_LEVEL', `그리스는 +${T.minLevel}~+${T.maxLevel}에서 쓸 수 있어요`);
+      if (useCooler && (level < C.minLevel || level > C.maxLevel))
+        throw new GameError('ITEM_LEVEL', `쿨러는 +${C.minLevel}부터 쓸 수 있어요`);
+      if (acc.items.thermal < thermalN)
+        throw new GameError('INSUFFICIENT_ITEMS', `그리스가 ${thermalN}개 필요해요 (지금 ${acc.items.thermal}개)`, 400, { item: 'thermal', need: thermalN });
+      if (useCooler && acc.items.cooler < 1) throw new GameError('INSUFFICIENT_ITEMS', '쿨러가 없어요', 400, { item: 'cooler', need: 1 });
+    }
     const nonce = ++acc.enhanceNonce;
     // 결과를 계산하기 전에 강화 번호를 디스크에 남긴다. 기록에 실패하면 강화하지 않는다.
     if (this.nonceFd !== null && acc.kind === 'human') {
@@ -365,28 +455,53 @@ export class Game extends EventEmitter implements ExchangeHost {
       }
     }
     const roll = rollValue(this.seed, acc.id, nonce);
-    const ok = roll < ENHANCE_P[level];
+    const pApplied = appliedP(level, useThermal);
+    const ok = roll < pApplied;
+    const cooled = !ok && useCooler;
+    const scrap = !ok && !cooled ? scrapDrop(level) : 0;
     const tx = new Tx()
       .move(acc, 'C' + level, this.system, 'C' + level, 1)
       .move(acc, 'G', this.system, 'G', cost);
     if (ok) tx.move(this.system, 'C' + (level + 1), acc, 'C' + (level + 1), 1);
+    if (cooled) tx.move(this.system, 'C' + (level - 1), acc, 'C' + (level - 1), 1);
+    if (thermalN) tx.move(acc, 'I:thermal', this.system, 'I:thermal', thermalN);
+    if (useCooler) tx.move(acc, 'I:cooler', this.system, 'I:cooler', 1);
+    if (scrap) tx.move(this.system, 'I:scrap', acc, 'I:scrap', scrap);
     const now = clock.now();
     const avgBefore = acc.avgCost[level];
-    this.ledger.commit(ok ? 'enhance_ok' : 'enhance_burn', `${acc.id}:${nonce}`, tx);
+    this.ledger.commit(ok ? 'enhance_ok' : cooled ? 'enhance_cooled' : 'enhance_burn', `${acc.id}:${nonce}`, tx);
     resetCostIfEmpty(acc, level);
     if (ok) addCost(acc, level + 1, 1, avgBefore + cost);
+    if (cooled) addCost(acc, level - 1, 1, avgBefore + cost);
+    const result: EnhanceLog['result'] = ok ? 'success' : cooled ? 'cooled' : 'burned';
     const log: EnhanceLog = {
       rollId: `${acc.id}-${nonce}`,
       accountId: acc.id,
       from: level,
-      result: ok ? 'success' : 'burned',
+      to: ok ? level + 1 : cooled ? level - 1 : null,
+      result,
       cost,
       nonce,
       roll,
       at: now,
-      lostValue: ok ? 0 : this.ex.levels[level].valuation,
+      lostValue: ok ? 0 : cooled ? Math.max(0, this.ex.levels[level].valuation - this.ex.levels[level - 1].valuation) : this.ex.levels[level].valuation,
+      items: { thermal: thermalN, cooler: useCooler ? 1 : 0 },
+      pApplied,
+      scrap,
     };
-    this.enhanceOut?.write(`${log.rollId},${level},${log.result},${cost},${roll},${now}\n`);
+    // 아이템 통계
+    const used = thermalN + (useCooler ? 1 : 0);
+    if (used || scrap) {
+      this.itemStats.consumed.thermal += thermalN;
+      if (useCooler) this.itemStats.consumed.cooler++;
+      if (cooled) this.itemStats.coolerSaves++;
+      this.itemStats.issued.scrap += scrap;
+      const b = this.itemBucket(now);
+      b.thermal += thermalN;
+      if (cooled) b.cooled++;
+      acc.stats.itemsUsed += used;
+    }
+    this.enhanceOut?.write(`${log.rollId},${level},${log.result},${cost},${roll},${now},${pApplied},${thermalN},${useCooler ? 1 : 0}\n`);
     this.enhanceStats.push({ at: now, from: level, ok });
     if (acc.kind === 'human') {
       const arr = this.enhanceLogs.get(acc.id) ?? [];
@@ -397,14 +512,20 @@ export class Game extends EventEmitter implements ExchangeHost {
       pushActivity(acc, {
         at: now,
         type: 'enhance',
-        text: ok ? `+${level} → +${level + 1} 강화 성공` : `+${level} 카드가 타버렸어요`,
+        text: ok
+          ? `+${level} → +${level + 1} 강화 성공`
+          : cooled
+            ? `쿨러가 막았어요 · +${level}→+${level - 1}`
+            : `+${level} 카드가 타버렸어요`,
       });
+      if (scrap) pushActivity(acc, { at: now, type: 'item', text: `부품 조각 ${scrap}개를 얻었어요` });
     }
     if (ok) {
       acc.stats.enhanceOk++;
       acc.stats.maxLevel = Math.max(acc.stats.maxLevel, level + 1);
     } else acc.stats.enhanceBurn++;
-    acc.stats.lastEnhancedLevel = ok ? level + 1 : level;
+    if (cooled) acc.stats.cooled++;
+    acc.stats.lastEnhancedLevel = ok ? level + 1 : cooled ? level - 1 : level;
     if (ok && level + 1 >= 15 && !clock.simulating) {
       this.feed({
         kind: 'enhance',
@@ -414,6 +535,109 @@ export class Game extends EventEmitter implements ExchangeHost {
     }
     this.emitBalance(acc);
     return log;
+  }
+
+  // ───────────────────────── 아이템 ─────────────────────────
+
+  private itemBucket(now: number) {
+    const t = Math.floor(now / 60_000) * 60_000;
+    const tl = this.itemStats.timeline;
+    let b = tl[tl.length - 1];
+    if (!b || b.t !== t) {
+      b = { t, cooled: 0, thermal: 0 };
+      tl.push(b);
+      if (tl.length > 600) tl.shift();
+    }
+    return b;
+  }
+
+  private holdRoom(acc: Account, id: ItemId) {
+    const lim = this.itemDefs[id].holdLimit;
+    return lim > 0 ? Math.max(0, lim - acc.items[id]) : Infinity;
+  }
+
+  itemsView(acc: Account) {
+    const T = this.itemDefs.thermal;
+    return {
+      have: { ...acc.items },
+      bought: { ...acc.itemBought },
+      buyLeft: { thermal: Math.max(0, T.buyLimit - acc.itemBought.thermal) },
+      paused: { ...this.itemsPaused },
+      lastBox: acc.lastBox ?? null,
+    };
+  }
+
+  buyItem(acc: Account, id: ItemId, qty: number) {
+    this.canAct(acc);
+    const ph = this.phase();
+    if (acc.kind === 'human' ? ph !== 'open' && ph !== 'lobby' : ph === 'closing' || ph === 'closed')
+      throw new GameError('PHASE_CLOSED', '지금은 상점이 닫혀 있어요', 423);
+    if (this.itemsPaused.shop) throw new GameError('ITEMS_PAUSED', '상점이 잠시 쉬고 있어요', 423);
+    const def = this.itemDefs[id];
+    if (!def || def.price <= 0) throw new GameError('NOT_FOR_SALE', '상점에서 팔지 않는 아이템이에요');
+    if (!Number.isInteger(qty) || qty < 1 || qty > 100) throw new GameError('BAD_QTY', '수량이 올바르지 않아요');
+    const bought = id === 'thermal' ? acc.itemBought.thermal : 0;
+    if (bought + qty > def.buyLimit)
+      throw new GameError('ITEM_BUY_LIMIT', `구매 한도를 넘어요 (남은 한도 ${Math.max(0, def.buyLimit - bought)}개)`, 400, { left: def.buyLimit - bought });
+    if (qty > this.holdRoom(acc, id))
+      throw new GameError('ITEM_HOLD_LIMIT', `${def.name}는 ${def.holdLimit}개까지 가질 수 있어요`, 400, { left: this.holdRoom(acc, id) });
+    const gold = def.price * qty;
+    if (acc.gold < gold) throw new GameError('INSUFFICIENT_GOLD', '골드가 부족해요', 400, { need: gold });
+    const tx = new Tx().move(acc, 'G', this.system, 'G', gold).move(this.system, 'I:' + id, acc, 'I:' + id, qty);
+    this.ledger.commit('item_buy', acc.id, tx);
+    if (id === 'thermal') acc.itemBought.thermal += qty;
+    this.itemStats.issued[id] += qty;
+    this.itemStats.shopGold += gold;
+    pushActivity(acc, { at: clock.now(), type: 'item', text: `${def.name} ${qty}개를 샀어요 (−${gold.toLocaleString()} G)` });
+    this.emitBalance(acc);
+    return { item: id, qty, gold, ...this.itemsView(acc) };
+  }
+
+  craftItem(acc: Account, id: ItemId, qty: number) {
+    this.canAct(acc);
+    const ph = this.phase();
+    if (acc.kind === 'human' ? ph !== 'open' : ph === 'closing' || ph === 'closed')
+      throw new GameError('PHASE_CLOSED', '개장 중에만 만들 수 있어요', 423);
+    if (this.itemsPaused.craft) throw new GameError('ITEMS_PAUSED', '만들기가 잠시 쉬고 있어요', 423);
+    const need = CRAFT[id];
+    if (!need) throw new GameError('NOT_CRAFTABLE', '만들 수 없는 아이템이에요');
+    if (!Number.isInteger(qty) || qty < 1 || qty > 50) throw new GameError('BAD_QTY', '수량이 올바르지 않아요');
+    const def = this.itemDefs[id];
+    if (qty > this.holdRoom(acc, id))
+      throw new GameError('ITEM_HOLD_LIMIT', `${def.name}는 ${def.holdLimit}개까지 가질 수 있어요`, 400, { left: this.holdRoom(acc, id) });
+    const scrap = need * qty;
+    if (acc.items.scrap < scrap)
+      throw new GameError('INSUFFICIENT_ITEMS', `부품 조각이 ${scrap - acc.items.scrap}개 모자라요`, 400, { item: 'scrap', need: scrap });
+    const tx = new Tx().move(acc, 'I:scrap', this.system, 'I:scrap', scrap).move(this.system, 'I:' + id, acc, 'I:' + id, qty);
+    this.ledger.commit('item_craft', acc.id, tx);
+    this.itemStats.consumed.scrap += scrap;
+    this.itemStats.issued[id] += qty;
+    pushActivity(acc, { at: clock.now(), type: 'item', text: `부품 조각 ${scrap}개로 ${def.name} ${qty}개를 만들었어요` });
+    this.emitBalance(acc);
+    return { item: id, qty, scrap, ...this.itemsView(acc) };
+  }
+
+  /** 정각 상자 열기 (열지 않아도 서버가 이미 지급했다. 열었다는 표시만 남긴다) */
+  openBox(acc: Account) {
+    const b = acc.lastBox;
+    if (!b) throw new GameError('NOT_FOUND', '받을 상자가 없어요', 404);
+    b.opened = true;
+    return b;
+  }
+
+  /** 운영자 보정 (2인 승인 뒤): 골드·카드·아이템을 더하거나 뺀다 */
+  adjust(acc: Account, asset: { kind: 'gold' | 'card' | 'item'; level?: number; item?: ItemId }, delta: number, ref: string) {
+    if (!Number.isInteger(delta) || delta === 0) throw new GameError('BAD_QTY', '수량이 올바르지 않아요');
+    const code = asset.kind === 'gold' ? 'G' : asset.kind === 'card' ? 'C' + asset.level : 'I:' + asset.item;
+    const tx = delta > 0 ? new Tx().move(this.system, code, acc, code, delta) : new Tx().move(acc, code, this.system, code, -delta);
+    this.ledger.commit('adjust', ref, tx);
+    if (asset.kind === 'card' && delta > 0) addCost(acc, asset.level!, delta, this.ex.levels[asset.level!].valuation);
+    if (asset.kind === 'card' && delta < 0) resetCostIfEmpty(acc, asset.level!);
+    if (asset.kind === 'item') {
+      if (delta > 0) this.itemStats.issued[asset.item!] += delta;
+      else this.itemStats.consumed[asset.item!] -= delta;
+    }
+    this.emitBalance(acc);
   }
 
   // ───────────────────────── 중고 매입상 ─────────────────────────
@@ -626,6 +850,19 @@ export class Game extends EventEmitter implements ExchangeHost {
     resetCostIfEmpty(seller, t.level);
     buyer.stats.trades++;
     seller.stats.trades++;
+    if (seller.kind === 'human' && !clock.simulating) {
+      seller.stats.sellQty += t.qty;
+      seller.stats.sellLevelSum += t.qty * t.level;
+      this.sellByLevel[t.level] += t.qty;
+      const bt = Math.floor(t.at / 60_000) * 60_000;
+      let b = this.sellBuckets[this.sellBuckets.length - 1];
+      if (!b || b.t !== bt) {
+        b = { t: bt, byLevel: new Array(LEVELS).fill(0) };
+        this.sellBuckets.push(b);
+        if (this.sellBuckets.length > 30) this.sellBuckets.shift();
+      }
+      b.byLevel[t.level] += t.qty;
+    }
     for (const [acc, side, f, o] of [
       [buyer, 'buy', fb, buy],
       [seller, 'sell', fs_, sell],
@@ -870,6 +1107,25 @@ export class Game extends EventEmitter implements ExchangeHost {
   private lastSecond = 0;
   private lastRank = 0;
   private lastHist = 0;
+  private lastSeries = 0;
+  private lastSuspendSweep = 0;
+
+  /** 1분마다 사람 총자산을 기록 (송출 화면 추이, 6시간 × 100명 ≈ 3.6만 점) */
+  recordSeries(now: number) {
+    const s = this.series;
+    s.t.push(now);
+    const n = s.t.length;
+    for (const a of this.accounts.values()) {
+      if (a.kind !== 'human' || !this.isPlayer(a)) continue;
+      const arr = (s.byAcc[a.id] ??= []);
+      while (arr.length < n - 1) arr.push(arr.length ? arr[arr.length - 1] : a.total);
+      arr.push(this.totalOf(a));
+    }
+    if (s.t.length > 720) {
+      s.t.shift();
+      for (const k in s.byAcc) s.byAcc[k].shift();
+    }
+  }
 
   tick(now: number) {
     const ph = this.phase(now);
@@ -899,6 +1155,10 @@ export class Game extends EventEmitter implements ExchangeHost {
         this.lastRank = now;
         this.computeRankings(now);
       }
+      if ((ph === 'open' || ph === 'closing') && now - this.lastSeries >= 60_000 && !clock.simulating) {
+        this.lastSeries = now;
+        this.recordSeries(now);
+      }
       if (now - this.lastHist >= 5 * 60_000) {
         this.lastHist = now;
         this.snapshotHistory(now);
@@ -909,6 +1169,17 @@ export class Game extends EventEmitter implements ExchangeHost {
         this.enhanceStats.splice(0, i);
       }
       for (const [k, v] of this.idem) if (now - v.at > 10 * 60_000) this.idem.delete(k);
+      // 임시 정지가 끝난 계정은 다시 이용할 수 있다 (다시 입장해야 함)
+      if (!clock.simulating && now - this.lastSuspendSweep >= 5000) {
+        this.lastSuspendSweep = now;
+        for (const a of this.accounts.values()) {
+          if (a.kind === 'human' && a.status === 'suspended' && a.suspendUntil && a.suspendUntil <= Date.now()) {
+            a.status = 'active';
+            a.suspendUntil = 0;
+            this.sanctions.unshift({ at: Date.now(), accountId: a.id, nickname: a.nickname, action: '임시 정지 끝남', reason: '', by: '자동' });
+          }
+        }
+      }
       this.emit('second', now);
     }
   }
@@ -950,10 +1221,28 @@ export class Game extends EventEmitter implements ExchangeHost {
       if (acc.kind !== 'human' || !this.isPlayer(acc)) continue;
       if (acc.bonusCount >= HOURLY_BONUS_MAX) continue;
       if (now - acc.lastSeen > 90_000) continue;
-      this.ledger.commit('bonus', round, new Tx().move(this.system, 'G', acc, 'G', HOURLY_BONUS));
+      // 정각 상자: 500 G + 아이템 1개. 어떤 아이템인지는 HMAC(시드, "box:계정:회차")로 정해 끝난 뒤 검증할 수 있다
+      let item: ItemId | null = null;
+      const tx = new Tx().move(this.system, 'G', acc, 'G', HOURLY_BONUS);
+      if (!this.itemsPaused.box) {
+        item = boxItem(boxRoll(this.seed, acc.id, round));
+        // 보유 상한에 걸리면 부품 조각 1개로 대신 준다
+        if (this.holdRoom(acc, item) < 1) item = 'scrap';
+        tx.move(this.system, 'I:' + item, acc, 'I:' + item, 1);
+      }
+      this.ledger.commit(item ? 'item_box' : 'bonus', round, tx);
       acc.bonusCount++;
-      pushActivity(acc, { at: now, type: 'bonus', text: `정각 보너스 +${HOURLY_BONUS} G` });
-      this.emit('bonus', acc, HOURLY_BONUS);
+      if (item) {
+        this.itemStats.issued[item]++;
+        this.itemStats.box[item]++;
+      }
+      acc.lastBox = { round, gold: HOURLY_BONUS, item, at: now, opened: false };
+      pushActivity(acc, {
+        at: now,
+        type: 'bonus',
+        text: `정각 상자 +${HOURLY_BONUS} G${item ? ` · ${this.itemDefs[item].name} 1개` : ''}`,
+      });
+      this.emit('bonus', acc, HOURLY_BONUS, acc.lastBox);
       this.emitBalance(acc);
     }
   }
@@ -966,7 +1255,10 @@ export class Game extends EventEmitter implements ExchangeHost {
     for (const a of this.accounts.values()) {
       sums.G = (sums.G ?? 0) + a.gold + a.goldRes;
       for (let l = 0; l < LEVELS; l++) sums['C' + l] = (sums['C' + l] ?? 0) + a.cards[l] + a.cardsRes[l];
+      // 아이템 장부 합계 = 계정 보유 합계 (시스템 계정이 발행분만큼 음수)
+      for (const id of ITEM_IDS) sums['I:' + id] = (sums['I:' + id] ?? 0) + (a.items?.[id] ?? 0);
       if (a.kind === 'system') continue;
+      for (const id of ITEM_IDS) if ((a.items?.[id] ?? 0) < 0) problems.push(`acc ${a.id} negative ${id}`);
       let g = 0;
       const c = new Array(LEVELS).fill(0);
       for (const o of this.ex.openOrdersOf(a.id)) {

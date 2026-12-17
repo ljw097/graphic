@@ -6,10 +6,12 @@ import type { AgentRuntime } from './agents/runtime.ts';
 import type { Auth } from './auth.ts';
 import type { Order } from './market/book.ts';
 import { clock } from './clock.ts';
+import { upgradeAccount } from './accounts.ts';
+import type { AdminStore } from './admin.ts';
 
 const VERSION = 1;
 
-export function saveState(dir: string, game: Game, rt: AgentRuntime, auth: Auth) {
+export function saveState(dir: string, game: Game, rt: AgentRuntime, auth: Auth, admin?: AdminStore) {
   const ex = game.ex;
   const openOrders: Order[] = [];
   for (const set of ex.byAccount.values()) for (const o of set) openOrders.push(o);
@@ -41,6 +43,14 @@ export function saveState(dir: string, game: Game, rt: AgentRuntime, auth: Auth)
       orderHistory: [...game.orderHistory.entries()].map(([k, v]) => [k, v.map((o) => o.id), v.filter((o) => o.status !== 'open' && o.status !== 'pending')]),
       fills: [...game.fills.entries()],
       enhanceLogs: [...game.enhanceLogs.entries()],
+      itemsPaused: game.itemsPaused,
+      itemDefs: game.itemDefs,
+      itemStats: game.itemStats,
+      sellByLevel: game.sellByLevel,
+      sellBuckets: game.sellBuckets,
+      series: game.series,
+      settlement: game.settlement,
+      sanctions: game.sanctions.slice(0, 2000),
     },
     ex: {
       mode: ex.mode,
@@ -87,6 +97,7 @@ export function saveState(dir: string, game: Game, rt: AgentRuntime, auth: Auth)
       })),
     },
     auth: auth.serialize(),
+    admin: admin?.serialize(),
   };
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, 'state.json');
@@ -94,7 +105,7 @@ export function saveState(dir: string, game: Game, rt: AgentRuntime, auth: Auth)
   fs.renameSync(file + '.tmp', file);
 }
 
-export function loadState(dir: string, game: Game, rt: AgentRuntime, auth: Auth): boolean {
+export function loadState(dir: string, game: Game, rt: AgentRuntime, auth: Auth, admin?: AdminStore): boolean {
   const file = path.join(dir, 'state.json');
   if (!fs.existsSync(file)) return false;
   const d = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -124,7 +135,16 @@ export function loadState(dir: string, game: Game, rt: AgentRuntime, auth: Auth)
   game.ledger.txSeq = g.ledgerSeq;
   game.accounts.clear();
   game.byNick.clear();
+  if (g.itemsPaused) game.itemsPaused = { ...game.itemsPaused, ...g.itemsPaused };
+  if (g.itemDefs) game.itemDefs = { ...game.itemDefs, ...g.itemDefs };
+  if (g.itemStats) game.itemStats = { ...game.itemStats, ...g.itemStats };
+  if (g.sellByLevel) game.sellByLevel = g.sellByLevel;
+  if (g.sellBuckets) game.sellBuckets = g.sellBuckets;
+  if (g.series) game.series = g.series;
+  if (g.settlement) game.settlement = g.settlement;
+  if (g.sanctions) game.sanctions = g.sanctions;
   for (const a of g.accounts) {
+    upgradeAccount(a);
     game.accounts.set(a.id, a);
     if (a.kind === 'human') game.byNick.set(a.nickname.toLowerCase(), a);
     if (a.kind === 'system') game.system = a;
@@ -186,6 +206,7 @@ export function loadState(dir: string, game: Game, rt: AgentRuntime, auth: Auth)
     if (!ag.retired) rt.scheduleWake(ag, clock.now() + Math.random() * 5000);
   }
   auth.restore(d.auth ?? []);
+  admin?.restore(d.admin);
   recoverFromJournals(dir, game, d.savedAt);
   return true;
 }

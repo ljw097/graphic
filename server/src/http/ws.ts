@@ -48,6 +48,11 @@ export function attachWs(server: http.Server, app: App) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
       return socket.destroy();
     }
+    // 정지된 계정은 티켓이 있어도 연결하지 않는다
+    if (acc.status === 'suspended' && game.phase() !== 'closed') {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      return socket.destroy();
+    }
     wss.handleUpgrade(req, socket, head, (ws) => onConnect(ws, acc));
   });
 
@@ -151,10 +156,21 @@ export function attachWs(server: http.Server, app: App) {
   game.on('balance', (acc: Account) => balanceDirty.add(acc.id));
   game.on('order', (acc: Account, o: Order) => toAccount(acc.id, 'user.orders', { order: orderView(o) }));
   game.on('fill', (acc: Account, f: unknown) => toAccount(acc.id, 'user.orders', { fill: f }));
-  game.on('bonus', (acc: Account, amount: number) => toAccount(acc.id, 'user.balance', { bonus: amount }));
+  game.on('bonus', (acc: Account, amount: number, box?: unknown) => toAccount(acc.id, 'user.balance', { bonus: amount, box }));
   game.on('feed', (m: unknown) => toSubs('feed.global', m));
-  game.on('kick', (id: number) => {
-    for (const c of byAcc.get(id) ?? []) c.ws.close(4403, 'suspended');
+  game.liveConnections = (id: number) => byAcc.get(id)?.size ?? 0;
+  // 정지: 닫기 전에 안내 메시지를 먼저 보내고 0.2초 뒤 4403으로 닫는다
+  game.on('kick', (id: number, info?: { reason: string; at: number }) => {
+    const acc = game.accounts.get(id);
+    for (const c of byAcc.get(id) ?? []) {
+      if (c.ws.readyState === WebSocket.OPEN) {
+        c.ws.send(JSON.stringify({ ch: 'user.notice', seq: 0, data: { kind: 'suspended', reason: info?.reason ?? acc?.suspendReason ?? '', at: info?.at ?? acc?.suspendedAt ?? Date.now() } }));
+      }
+      setTimeout(() => c.ws.close(4403, 'suspended'), 200);
+    }
+  });
+  game.on('logout', (id: number) => {
+    for (const c of byAcc.get(id) ?? []) c.ws.close(4401, 'logout');
   });
   game.on('ranking', () => {
     for (const c of conns) {
@@ -191,6 +207,7 @@ export function attachWs(server: http.Server, app: App) {
         cards: acc.cards,
         cardsRes: acc.cardsRes,
         total: game.totalOf(acc),
+        items: { ...acc.items },
       });
       toAccount(id, 'user.power', { ...powerNow(acc, clock.now()), max: 10 });
     }

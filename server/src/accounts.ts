@@ -6,7 +6,7 @@ export type Kind = 'human' | 'agent' | 'system';
 
 export interface Activity {
   at: number;
-  type: 'fill' | 'enhance' | 'assemble' | 'bonus' | 'dealer' | 'order';
+  type: 'fill' | 'enhance' | 'assemble' | 'bonus' | 'dealer' | 'order' | 'item';
   text: string;
 }
 
@@ -16,6 +16,18 @@ export interface Account {
   nickname: string;
   role: Role;
   status: 'active' | 'suspended' | 'retired';
+  /** 정지 시각·사유·처리한 운영자 (참가자 화면에 보임) */
+  suspendedAt?: number;
+  suspendReason?: string;
+  suspendedBy?: string;
+  /** 임시 정지가 끝나는 시각 (0이면 해제할 때까지) */
+  suspendUntil?: number;
+  /** 아이템 보유량 (계정에 묶임, 거래 불가, 총자산에 안 들어감) */
+  items: { thermal: number; cooler: number; scrap: number };
+  /** 이벤트 전체 상점 구매량 */
+  itemBought: { thermal: number };
+  /** 가장 최근 정각 상자 */
+  lastBox?: { round: number; gold: number; item: 'thermal' | 'cooler' | 'scrap' | null; at: number; opened: boolean };
   pinHash?: string;
   pinSalt?: string;
   pinFails: number;
@@ -33,6 +45,9 @@ export interface Account {
   dealerSold: number;
   bonusCount: number;
   lastSeen: number;
+  /** 최근 접속 IP·기기(UA 해시 앞 8자) (운영자 화면: 접속 묶음) */
+  ips?: string[];
+  devices?: string[];
   stats: {
     assembled: number;
     enhanceOk: number;
@@ -42,6 +57,13 @@ export interface Account {
     bestProfit: number;
     dealer: number;
     lastEnhancedLevel: number;
+    /** 쿨러가 막아 지킨 횟수 */
+    cooled: number;
+    /** 쓴 아이템 수 */
+    itemsUsed: number;
+    /** 사람이 시장에서 판 카드 수와 단계 합 (평균 매도 단계) */
+    sellQty: number;
+    sellLevelSum: number;
   };
   assetHistory: { at: number; total: number }[];
   activity: Activity[];
@@ -75,7 +97,22 @@ export function newAccount(id: number, kind: Kind, nickname: string, role: Role,
     dealerSold: 0,
     bonusCount: 0,
     lastSeen: 0,
-    stats: { assembled: 0, enhanceOk: 0, enhanceBurn: 0, maxLevel: 0, trades: 0, bestProfit: 0, dealer: 0, lastEnhancedLevel: -1 },
+    items: { thermal: 0, cooler: 0, scrap: 0 },
+    itemBought: { thermal: 0 },
+    stats: {
+      assembled: 0,
+      enhanceOk: 0,
+      enhanceBurn: 0,
+      maxLevel: 0,
+      trades: 0,
+      bestProfit: 0,
+      dealer: 0,
+      lastEnhancedLevel: -1,
+      cooled: 0,
+      itemsUsed: 0,
+      sellQty: 0,
+      sellLevelSum: 0,
+    },
     assetHistory: [],
     activity: [],
     prefs: {},
@@ -123,4 +160,13 @@ export function addCost(acc: Account, level: number, qty: number, unitCost: numb
 }
 export function resetCostIfEmpty(acc: Account, level: number) {
   if (acc.cards[level] + acc.cardsRes[level] === 0) acc.avgCost[level] = 0;
+}
+
+/** 예전 스냅샷의 계정에 새 항목(아이템·통계)을 채운다 */
+export function upgradeAccount(acc: Account) {
+  const a = acc as Partial<Account> & Account;
+  a.items = Object.assign({ thermal: 0, cooler: 0, scrap: 0 }, a.items);
+  a.itemBought = Object.assign({ thermal: 0 }, a.itemBought);
+  a.stats = Object.assign({ cooled: 0, itemsUsed: 0, sellQty: 0, sellLevelSum: 0 }, a.stats);
+  return acc;
 }

@@ -117,5 +117,115 @@ export function publicRules() {
     band: PRICE_BAND,
     vi: { move: VI_MOVE, windowMs: VI_WINDOW_MS, durationMs: VI_DURATION_MS },
     orderLimits: { perLevel: ORDER_LIMIT_PER_LEVEL, total: ORDER_LIMIT_TOTAL },
+    items: publicItemRules(),
+  };
+}
+
+// ───────────────────────── 아이템 ─────────────────────────
+// 계정에 묶인 소모품. 거래할 수 없고 총자산에 넣지 않는다.
+
+export type ItemId = 'thermal' | 'cooler' | 'scrap';
+export const ITEM_IDS: ItemId[] = ['thermal', 'cooler', 'scrap'];
+
+export interface ItemDef {
+  id: ItemId;
+  name: string;
+  /** 화면 표기 (확률 아이템 / 보호 아이템 / 재료) */
+  kind: 'chance' | 'protect' | 'material';
+  label: string;
+  effect: string;
+  /** 쓸 수 있는 단계 (강화할 카드 기준) */
+  minLevel: number;
+  maxLevel: number;
+  /** 골드 가격 (0이면 팔지 않음) */
+  price: number;
+  /** 1인 이벤트 전체 구매 한도 */
+  buyLimit: number;
+  /** 보유 상한 (0이면 제한 없음) */
+  holdLimit: number;
+}
+
+export const ITEMS: Record<ItemId, ItemDef> = {
+  thermal: {
+    id: 'thermal',
+    name: '서멀 그리스',
+    kind: 'chance',
+    label: '확률 아이템',
+    effect: '이번 강화 성공 확률 +5%p (최대 95%)',
+    minLevel: 0,
+    maxLevel: 19,
+    price: 300,
+    buyLimit: 10,
+    holdLimit: 15,
+  },
+  cooler: {
+    id: 'cooler',
+    name: '쿨러',
+    kind: 'protect',
+    label: '보호 아이템',
+    effect: '실패해도 타지 않고 한 단계 내려가요',
+    minLevel: 5,
+    maxLevel: 19,
+    price: 0,
+    buyLimit: 0,
+    holdLimit: 2,
+  },
+  scrap: {
+    id: 'scrap',
+    name: '부품 조각',
+    kind: 'material',
+    label: '재료',
+    effect: '모아서 그리스·쿨러를 만들어요',
+    minLevel: -1,
+    maxLevel: -1,
+    price: 0,
+    buyLimit: 0,
+    holdLimit: 0,
+  },
+};
+
+/** 그리스 한 번이 올려 주는 확률과 상한 */
+export const THERMAL_BONUS = 0.05;
+export const P_CAP = 0.95;
+
+/** 강화할 카드 단계별 그리스 사용량: 일반·고급 1, 희귀 2, 영웅 3, 전설 5 */
+export function thermalUse(level: number) {
+  if (level <= 9) return 1;
+  if (level <= 14) return 2;
+  if (level <= 17) return 3;
+  return 5;
+}
+/** 카드가 타면 떨어지는 부품 조각: 희귀 1, 영웅 2, 전설 3 */
+export function scrapDrop(level: number) {
+  if (level <= 9) return 0;
+  if (level <= 14) return 1;
+  if (level <= 17) return 2;
+  return 3;
+}
+/** 조각으로 1개 만들 때 드는 조각 수 */
+export const CRAFT: Partial<Record<ItemId, number>> = { thermal: 3, cooler: 10 };
+/** 정각 상자에서 나오는 아이템 (누적 확률 순) */
+export const BOX_TABLE: { item: ItemId; p: number }[] = [
+  { item: 'thermal', p: 0.85 },
+  { item: 'scrap', p: 0.13 },
+  { item: 'cooler', p: 0.02 },
+];
+/** 정각 상자를 열지 않으면 이 시간 뒤 저절로 열린 것으로 본다 */
+export const BOX_AUTO_OPEN_MS = 10_000;
+
+export function appliedP(level: number, thermal: boolean) {
+  const p = ENHANCE_P[level];
+  return thermal ? Math.min(P_CAP, Math.round((p + THERMAL_BONUS) * 10_000) / 10_000) : p;
+}
+
+export function publicItemRules(items: Record<ItemId, ItemDef> = ITEMS) {
+  return {
+    items: ITEM_IDS.map((id) => ({ ...items[id], craft: CRAFT[id] ?? null })),
+    thermalBonus: THERMAL_BONUS,
+    pCap: P_CAP,
+    thermalUse: Array.from({ length: MAX_LEVEL }, (_, l) => thermalUse(l)),
+    scrapDrop: Array.from({ length: MAX_LEVEL }, (_, l) => scrapDrop(l)),
+    box: BOX_TABLE,
+    boxAutoOpenMs: BOX_AUTO_OPEN_MS,
   };
 }

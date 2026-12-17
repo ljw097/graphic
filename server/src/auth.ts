@@ -31,6 +31,10 @@ export class Auth {
   families = new Map<string, RefreshFamily>();
   private byToken = new Map<string, string>(); // tokenHash -> familyId
   tickets = new Map<string, { accountId: number; exp: number }>();
+  /**
+   * 정지로 폐기한 리프레시 토큰 해시 → 계정. 갱신 요청이 오면 '다시 입장' 대신 정지 안내(403)를 돌려주려고 기억한다.
+   */
+  tombstones = new Map<string, { accountId: number; at: number }>();
 
   // ── PIN ──
   static validPin(pin: string) {
@@ -124,8 +128,19 @@ export class Auth {
     for (const u of f.used) this.byToken.delete(u);
     this.families.delete(familyId);
   }
-  revokeAccount(accountId: number) {
-    for (const f of [...this.families.values()]) if (f.accountId === accountId) this.revoke(f.id);
+  revokeAccount(accountId: number, remember = false) {
+    for (const f of [...this.families.values()]) {
+      if (f.accountId !== accountId) continue;
+      if (remember) {
+        const at = Date.now();
+        for (const h of [f.current, ...f.used, ...(f.recent ?? []).map((x) => x.h)]) this.tombstones.set(h, { accountId, at });
+      }
+      this.revoke(f.id);
+    }
+  }
+  /** 정지로 폐기된 토큰이면 그 계정 번호 */
+  tombstoneOf(token: string) {
+    return this.tombstones.get(sha(token))?.accountId;
   }
   familyOf(token: string) {
     const fid = this.byToken.get(sha(token));
@@ -148,6 +163,11 @@ export class Auth {
     const now = Date.now();
     for (const [k, v] of this.tickets) if (v.exp < now) this.tickets.delete(k);
     for (const f of [...this.families.values()]) if (f.expiresAt < now) this.revoke(f.id);
+    for (const [k, v] of this.tombstones) if (now - v.at > REFRESH_TTL) this.tombstones.delete(k);
+  }
+  /** 계정의 리프레시 세션 수 (운영자 화면: 접속·세션) */
+  sessionsOf(accountId: number) {
+    return [...this.families.values()].filter((f) => f.accountId === accountId).map((f) => ({ id: f.id, createdAt: f.createdAt, expiresAt: f.expiresAt }));
   }
 
   serialize() {

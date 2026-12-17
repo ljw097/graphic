@@ -1,5 +1,5 @@
 // 복식부기 원장. 모든 골드·카드 이동은 여기를 거친다.
-// 자산 표기: 'G'(가용 골드), 'G*'(묶인 골드), 'C7'(가용 +7 카드), 'C7*'(묶인 +7 카드)
+// 자산 표기: 'G'(가용 골드), 'G*'(묶인 골드), 'C7'(가용 +7 카드), 'C7*'(묶인 +7 카드), 'I:thermal'(아이템)
 // 한 거래(tx) 안에서 자산 종류(골드 / 카드 n)별 합은 항상 0이다. 생성·소멸은 시스템 계정(0번)과 짝을 이룬다.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +17,11 @@ function family(asset: Asset) {
 function field(acc: Account, asset: Asset): { get(): number; set(v: number): void } {
   const res = asset.endsWith('*');
   const base = res ? asset.slice(0, -1) : asset;
+  if (base.startsWith('I:')) {
+    const id = base.slice(2) as keyof Account['items'];
+    if (!(id in acc.items)) throw new Error(`unknown item ${asset}`);
+    return { get: () => acc.items[id], set: (v) => (acc.items[id] = v) };
+  }
   if (base === 'G') {
     return res
       ? { get: () => acc.goldRes, set: (v) => (acc.goldRes = v) }
@@ -82,9 +87,10 @@ export class Ledger {
     for (const a of after.values()) {
       if (a.acc.id !== this.system.id && a.value < 0) {
         const isGold = a.asset.startsWith('G');
+        const isItem = a.asset.startsWith('I:');
         throw new GameError(
-          isGold ? 'INSUFFICIENT_GOLD' : 'INSUFFICIENT_CARDS',
-          isGold ? '골드가 부족해요' : '카드가 부족해요',
+          isGold ? 'INSUFFICIENT_GOLD' : isItem ? 'INSUFFICIENT_ITEMS' : 'INSUFFICIENT_CARDS',
+          isGold ? '골드가 부족해요' : isItem ? '아이템이 부족해요' : '카드가 부족해요',
         );
       }
     }

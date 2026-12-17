@@ -8,6 +8,7 @@ import { ENHANCE_COST, ENHANCE_P, LEVELS, THEO, roundToTick, stepTick, tickSize,
 import { Heap, Rng, clamp } from '../util.ts';
 import { clock } from '../clock.ts';
 import { GameError } from '../util.ts';
+import { thermalUse } from '../rules.ts';
 
 type Intent =
   | { kind: 'order'; level: number; side: Side; type: 'market' | 'limit'; qty: number; price?: number; tif?: '10m' | '1h' | 'end' }
@@ -349,7 +350,7 @@ export class AgentRuntime {
           g.assemble(ag.acc);
           break;
         case 'enhance': {
-          const log = g.enhance(ag.acc, it.level);
+          const log = g.enhance(ag.acc, it.level, this.itemPlan(ag, it.level));
           this.afterEnhance(ag, it.level, log.result === 'success');
           break;
         }
@@ -901,6 +902,32 @@ export class AgentRuntime {
     if (ag.acc.gold > ref * q * 1.03 + q) out.push({ kind: 'order', level: l, side: 'buy', type: 'limit', qty: q, price: ref * this.rng.range(0.97, 1.0) });
     if (ag.acc.cards[l] > 0) out.push({ kind: 'order', level: l, side: 'sell', type: 'limit', qty: Math.min(q, ag.acc.cards[l]), price: ref * this.rng.range(1.0, 1.03) });
     return out;
+  }
+
+  /**
+   * 아이템도 사람과 같은 규칙: 강화 차익거래자·강화 도박사·적응형 학습자만 같은 한도 안에서 그리스를 사고,
+   * 쿨러를 갖고 있으면 +10 이상에서 쓴다. 그리스는 +5부터, 강화비의 3배 넘게 여유가 있을 때만 산다.
+   */
+  private itemPlan(ag: Agent, level: number): { thermal?: boolean; cooler?: boolean } {
+    if (ag.arch !== 'arb' && ag.arch !== 'gambler' && ag.arch !== 'adaptive') return {};
+    const g = this.game;
+    const acc = ag.acc;
+    const need = thermalUse(level);
+    const def = g.itemDefs.thermal;
+    if (level >= 5 && acc.items.thermal < need && def.price > 0 && !g.itemsPaused.shop) {
+      const want = need - acc.items.thermal;
+      if (acc.itemBought.thermal + want <= def.buyLimit && acc.gold > ENHANCE_COST[level] * 3 + def.price * want) {
+        try {
+          g.buyItem(acc, 'thermal', want);
+        } catch (e) {
+          if (!(e instanceof GameError)) throw e;
+        }
+      }
+    }
+    return {
+      thermal: level >= 5 && acc.items.thermal >= need,
+      cooler: level >= 10 && acc.items.cooler > 0,
+    };
   }
 
   private afterEnhance(ag: Agent, level: number, ok: boolean | null) {

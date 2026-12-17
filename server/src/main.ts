@@ -7,15 +7,18 @@ import { Auth } from './auth.ts';
 import { RateLimiter } from './util.ts';
 import { createServer } from './http/server.ts';
 import { attachWs } from './http/ws.ts';
+import type { App } from './http/api.ts';
 import { loadState, saveState } from './persist.ts';
 import { clock } from './clock.ts';
+import { AdminStore } from './admin.ts';
 
 const game = new Game(config);
 const runtime = new AgentRuntime(game, config.agentSeed);
 const auth = new Auth();
 const limiter = new RateLimiter();
+const admin = new AdminStore(config.dataDir);
 
-const restored = loadState(config.dataDir, game, runtime, auth);
+const restored = loadState(config.dataDir, game, runtime, auth, admin);
 if (restored) {
   console.log(`[boot] 저장된 상태에서 이어서 시작 (계정 ${game.accounts.size}개)`);
 } else {
@@ -49,9 +52,10 @@ if (restored) {
   if (prob.length) console.warn('[presim] 정합성 문제', prob.slice(0, 5));
 }
 
-const app = { game, runtime, auth, cfg: config, limiter };
+const app: App = { game, runtime, auth, cfg: config, limiter, admin };
 const server = createServer(app);
 const ws = attachWs(server, app);
+app.wsCount = ws.count;
 
 const loop = setInterval(() => {
   const now = Date.now();
@@ -65,12 +69,13 @@ const loop = setInterval(() => {
 
 const save = () => {
   try {
-    saveState(config.dataDir, game, runtime, auth);
+    saveState(config.dataDir, game, runtime, auth, admin);
   } catch (e) {
     console.error('[save]', e);
   }
 };
 const saver = setInterval(save, config.snapshotSec * 1000);
+app.save = save;
 // 단계가 바뀌는 순간(개장·마감 경매·종료)은 바로 저장한다
 game.on('phase', save);
 // 부팅 직후(사전 시뮬레이션 결과 포함) 바로 한 번 저장한다
@@ -84,13 +89,16 @@ const checker = setInterval(() => {
   }
   limiter.sweep();
   auth.sweep();
+  admin.sweep();
 }, 60_000);
 
 server.listen(config.port, config.host, () => {
   const info = game.eventInfo();
   console.log(`[http] http://localhost:${config.port}  입장 코드: ${config.entryCode}`);
   console.log(`[event] 단계 ${info.phase} · 개장 ${new Date(info.t0).toLocaleTimeString()} · 종료 ${new Date(info.endsAt).toLocaleTimeString()}`);
-  if (!config.adminToken) console.log('[admin] ADMIN_TOKEN이 없어 관리자 API는 꺼져 있어요');
+  if (admin.operators.length) console.log(`[admin] 운영자 계정 ${admin.operators.length}개`);
+  else if (config.adminToken) console.log('[admin] 운영자 계정이 없어요. /admin 에서 ADMIN_TOKEN으로 첫 책임자 계정을 만드세요');
+  else console.log('[admin] ADMIN_TOKEN이 없어 관리자 API는 꺼져 있어요');
 });
 
 function shutdown() {
@@ -99,7 +107,7 @@ function shutdown() {
   clearInterval(saver);
   clearInterval(checker);
   try {
-    saveState(config.dataDir, game, runtime, auth);
+    saveState(config.dataDir, game, runtime, auth, admin);
   } catch (e) {
     console.error(e);
   }
