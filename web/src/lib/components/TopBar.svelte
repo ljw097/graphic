@@ -34,13 +34,13 @@
 
 <header class="top" class:scrolled>
   <div class="inner">
-  <div class="clock num {clock.tone}" class:off={!app.connected}>
+  <div class="clock num {clock.tone}" class:off={!app.connected} data-tour="clock">
     <Icon name="clock" size={14} />
     <span>{clock.text}</span>
     {#if !app.connected}<span class="offline" title="연결이 끊겼어요"><Icon name="offline" size={14} /></span>{/if}
   </div>
   {#if app.bal?.test}<span class="testchip" title="테스트 계정: 순위에서 빠져요">테스트</span>{/if}
-  <button class="gold num {tint}" onclick={() => goto('/')} aria-label="보유 골드, 홈으로">
+  <button class="gold num {tint}" onclick={() => goto(app.event?.phase === 'lobby' ? '/lobby' : '/')} aria-label="보유 골드, 홈으로" data-tour="gold">
     <Counter value={app.bal?.gold ?? 0} /> G
     {#if app.goldDelta}
       {#key app.goldDelta.id}<span class="delta">+{won(app.goldDelta.amount)} G</span>{/key}

@@ -12,7 +12,7 @@
   import Hint from '$lib/components/Hint.svelte';
   import ItemIcon from '$lib/components/ItemIcon.svelte';
   import { page } from '$app/state';
-  import { ITEM_NAMES, ITEM_SHORT, ITEM_KIND, type ItemId } from '$lib/format';
+  import { ITEM_NAMES, ITEM_SHORT, ITEM_KIND, toInt, type ItemId } from '$lib/format';
   import { setBalance } from '$lib/state.svelte';
 
   // 탭: 내 카드 · 아이템 · 강화 기록 (매입상은 +0 카드 시트 안으로 옮겼다)
@@ -286,7 +286,7 @@
     <div class="t-caption sub">+0 카드를 한 장에 {inv?.dealerPrice ?? 50} G에 팔아요. 되돌릴 수 없어요.</div>
     <div class="stepper">
       <button onclick={() => (dealerQty = Math.max(1, dealerQty - 1))} aria-label="한 장 빼기">−</button>
-      <input class="num" inputmode="numeric" bind:value={dealerQty} aria-label="수량" />
+      <input class="num" inputmode="numeric" value={dealerQty} oninput={(e) => (dealerQty = toInt(e.currentTarget.value))} aria-label="수량" />
       <button onclick={() => (dealerQty = Math.min(zero, inv?.dealerLeft ?? 0, dealerQty + 1))} aria-label="한 장 더하기">+</button>
     </div>
     <div class="between t-body"><span class="sub">받는 골드</span><b class="num">{gold(dealerQty * (inv?.dealerPrice ?? 50))}</b></div>
@@ -299,6 +299,12 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 10px;
+  }
+  /* 태블릿 세로·휴대전화 가로: 4칸 */
+  @media (min-width: 600px) {
+    .grid {
+      grid-template-columns: repeat(4, 1fr);
+    }
   }
   @media (min-width: 1024px) {
     .grid {

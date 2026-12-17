@@ -35,13 +35,14 @@
 {/if}
 
 <style>
+  /* 상단 바 바로 아래, 메뉴(레일·사이드바)를 뺀 본문 가운데 (전에는 52px 고정 · 창 가운데라 휴대전화 가로·PC에서 어긋났다) */
   .toast {
     position: fixed;
-    top: calc(52px + var(--safe-t));
-    left: 50%;
+    top: calc(var(--top-h) + var(--safe-t) + 8px);
+    left: calc(50% + var(--nav-w) / 2);
     transform: translateX(-50%);
     z-index: 80;
-    max-width: calc(100vw - 40px);
+    max-width: calc(100vw - var(--nav-w) - 40px);
     padding: 10px 16px;
     width: max-content;
     border-radius: 18px;
@@ -86,6 +87,8 @@
     font-size: 13px;
     font-weight: 600;
     color: color-mix(in srgb, var(--c) 60%, var(--text));
+    /* 띠가 떠 있는 동안에도 아래 버튼(뒤로 등)을 누를 수 있게 */
+    pointer-events: none;
   }
   .feed.rumor {
     --c: var(--warn-ink) !important;

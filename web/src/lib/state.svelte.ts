@@ -124,6 +124,8 @@ export const app = $state({
   /** 하단 탭 보관함 아이콘 배지 (조각 떨어짐) */
   vaultBadge: null as { id: number; n: number } | null,
   lastSubscribed: 0,
+  /** 입장 뒤 계정 설정까지 받아 온 상태 (사용 안내 자동 표시 판단용) */
+  sessionReady: false,
 });
 
 let toastId = 0;

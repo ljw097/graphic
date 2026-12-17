@@ -11,6 +11,8 @@
   import Button from '$lib/components/Button.svelte';
   import Sheet from '$lib/components/Sheet.svelte';
   import CardGlyph from '$lib/components/CardGlyph.svelte';
+  import Modal from '$lib/components/Modal.svelte';
+  import { startTour } from '$lib/tour.svelte';
 
   function set<K extends keyof Prefs>(k: K, v: Prefs[K]) {
     prefs[k] = v;
@@ -42,8 +44,14 @@
     }
   }
 
+  // PIN은 숫자 6자리만 (전에는 글자 6개면 버튼이 켜져 서버에서야 거절됐다)
+  const pinOk = (v: string) => /^[0-9]{6}$/.test(v);
+  const pinErr = $derived(newPin.length > 0 && !pinOk(newPin) ? '새 PIN은 숫자 6자리로 정해 주세요' : newPin && newPin === oldPin ? '지금 PIN과 다르게 정해 주세요' : '');
+
   let rulesOpen = $state(false);
+  let logoutOpen = $state(false);
   async function logout() {
+    logoutOpen = false;
     await api('/auth/logout', { method: 'POST', auth: false }).catch(() => {});
     clearToken();
     disconnect();
@@ -127,6 +135,7 @@
   <h2 class="t-caption sub">정보</h2>
   <section class="card group">
     <button class="opt" onclick={() => (rulesOpen = true)}><span class="t-body">강화 확률·비용표</span><span class="sub">›</span></button>
+    <button class="opt" onclick={startTour}><span class="txt"><span class="t-body">사용 안내 다시 보기</span><span class="t-micro sub">처음 들어왔을 때 본 화면 안내를 다시 봐요</span></span><span class="sub">›</span></button>
     <a class="opt" href="/verify"><span class="t-body">공정성 확인</span><span class="sub">›</span></a>
     <div class="opt col">
       <span class="t-body">강화 결과 서버 시드 해시</span>
@@ -134,7 +143,7 @@
     </div>
   </section>
 
-  <Button ghost kind="danger" onclick={logout}>로그아웃</Button>
+  <Button ghost kind="danger" onclick={() => (logoutOpen = true)}>로그아웃</Button>
   <div class="t-micro sub center">가상 골드만 사용하는 게임이에요. 현금으로 바꿀 수 없어요.</div>
 </div>
 
@@ -142,9 +151,15 @@
   <div class="stack">
     <input class="inp num" type="password" inputmode="numeric" maxlength="6" placeholder="지금 PIN" aria-label="지금 PIN" bind:value={oldPin} autocomplete="current-password" />
     <input class="inp num" type="password" inputmode="numeric" maxlength="6" placeholder="새 PIN (숫자 6자리)" aria-label="새 PIN (숫자 6자리)" bind:value={newPin} autocomplete="new-password" />
-    <Button busy={pinBusy} disabled={oldPin.length !== 6 || newPin.length !== 6} onclick={changePin}>바꾸기</Button>
+    {#if pinErr}<span class="t-caption danger" role="alert">{pinErr}</span>{/if}
+    <Button busy={pinBusy} disabled={!pinOk(oldPin) || !pinOk(newPin) || !!pinErr} onclick={changePin}>바꾸기</Button>
   </div>
 </Sheet>
+
+<Modal bind:open={logoutOpen} title="로그아웃할까요?" tone="info" confirmText="로그아웃" cancelText="그만둘래요" onconfirm={logout}>
+  <p class="t-body" style="margin:0">닉네임과 PIN으로 언제든 다시 들어올 수 있어요. 내 골드·카드·주문은 그대로예요.</p>
+  <p class="t-caption sub" style="margin:0">PIN이 기억나지 않으면 다시 들어올 때 현장 스태프에게 초기화를 부탁해야 해요.</p>
+</Modal>
 
 <Sheet bind:open={rulesOpen} title="강화 확률·비용">
   <table class="rules num t-caption">
@@ -159,6 +174,12 @@
 </Sheet>
 
 <style>
+  /* PC·태블릿 가로: 설정 이름과 스위치가 너무 멀어지지 않게 읽는 폭으로 */
+  .page {
+    max-width: 760px;
+    margin: 0 auto;
+    width: 100%;
+  }
   .group {
     display: flex;
     flex-direction: column;

@@ -5,6 +5,7 @@ import { connect } from './live';
 
 /** 세션을 되살리고(리프레시 쿠키) 기본 데이터를 받은 뒤 실시간 연결을 연다 */
 export async function bootSession() {
+  app.sessionReady = false;
   if (!hasToken()) {
     // 갱신이 잠깐 막힌 경우(속도 제한·연결 끊김)는 세션이 살아 있을 수 있으므로 몇 번 더 시도한다
     let rr = await refreshSession();
@@ -24,5 +25,6 @@ export async function bootSession() {
   mergeRemote(s?.prefs);
   await Promise.allSettled([loadSummary(), loadTickers()]);
   connect();
+  app.sessionReady = true;
   return true;
 }

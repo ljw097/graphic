@@ -7,6 +7,7 @@
   import MarketRow from '$lib/components/MarketRow.svelte';
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import { startTour } from '$lib/tour.svelte';
 
   const now = $derived((app.now, serverNow()));
   const left = $derived(app.event ? app.event.t0 - now : 0);
@@ -35,6 +36,16 @@
     }
   });
 
+  // 설명 카드: 손가락으로 넘기기
+  let sx = 0;
+  function swipeStart(e: PointerEvent) {
+    sx = e.clientX;
+  }
+  function swipeEnd(e: PointerEvent) {
+    const dx = e.clientX - sx;
+    if (Math.abs(dx) < 40) return;
+    slide = Math.max(0, Math.min(tutorial.length - 1, slide + (dx < 0 ? 1 : -1)));
+  }
   const tutorial = [
     { title: '조립', text: '꾹 눌러 +0 그래픽카드를 조립해요', level: 0, anim: 'build' },
     { title: '강화', text: '강화하면 한 단계 올라가지만, 실패하면 카드가 타버려요', level: 7, anim: 'enhance' },
@@ -50,7 +61,7 @@
     <div class="t-caption sub">{app.me?.nickname} 님 · 시작 자금 {gold(app.bal?.gold ?? 0)} + +0 카드 {holding(0)}장</div>
   </div>
 
-  <div class="tut" style:--i={slide}>
+  <div class="tut" style:--i={slide} onpointerdown={swipeStart} onpointerup={swipeEnd} role="region" aria-label="게임 방법 요약">
     <div class="track">
       {#each tutorial as t, i}
         <div class="tcard card surface" aria-hidden={i !== slide}>
@@ -66,6 +77,7 @@
     <div class="dots">
       {#each tutorial as _, i}<button class:on={i === slide} aria-label="{i + 1}번째 설명" onclick={() => (slide = i)}></button>{/each}
     </div>
+    <button class="tourlink t-caption" onclick={startTour}>화면 사용 안내 처음부터 보기 ›</button>
   </div>
 
   {#if showInstall}
@@ -89,6 +101,7 @@
 
   <div class="t-headline" style="margin-top:8px">지금 시세 <span class="t-caption sub">AI가 이미 거래 중</span></div>
   <div>
+    {#if app.tickers.length}<div class="mrow-head t-micro sub" aria-hidden="true"><span>단계</span><span class="r">가격 · 기준가 대비</span><span class="r">흐름</span><span class="r">보유</span></div>{/if}
     {#each app.tickers as t (t.level)}
       <MarketRow {t} held={holding(t.level)} />
     {/each}
@@ -106,7 +119,7 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
-    padding-top: calc(24px + var(--safe-t));
+    padding-top: 16px;
     max-width: 640px;
     margin: 0 auto;
   }
@@ -115,6 +128,15 @@
   }
   .tut {
     overflow: hidden;
+    touch-action: pan-y;
+  }
+  .tourlink {
+    display: block;
+    margin: 8px auto 0;
+    min-height: 44px;
+    padding: 0 12px;
+    color: var(--text-sub);
+    text-decoration: underline;
   }
   .track {
     display: flex;

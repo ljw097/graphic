@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { api, ApiError, newKey } from '$lib/api';
   import { app, available, holding, serverNow, toast, cancelFrozen } from '$lib/state.svelte';
-  import { gold, won, dir, clock, mss, gradeOf, stepTick, roundTick, tickSize, oddsTone, chg, T } from '$lib/format';
+  import { gold, won, dir, clock, mss, gradeOf, stepTick, roundTick, tickSize, oddsTone, chg, T, toInt } from '$lib/format';
   import { prefs, savePrefs } from '$lib/settings.svelte';
   import { haptic } from '$lib/haptics';
   import { on } from '$lib/live';
@@ -19,6 +19,7 @@
   import CandleChart from '$lib/components/CandleChart.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import { macro, gate } from '$lib/macro.svelte';
+  import { goBack } from '$lib/back';
 
   const level = $derived(Math.max(0, Math.min(20, Number(page.params.level) || 0)));
   const t = $derived(app.tickers[level]);
@@ -244,7 +245,7 @@
 <div class="page stack detail">
   <h1 class="sr-only">+{level} 카드 시세</h1>
   <header class="between top">
-    <button class="row back" onclick={() => (history.length > 1 ? history.back() : goto('/market'))} aria-label="뒤로"><Icon name="back" /></button>
+    <button class="row back" onclick={() => goBack('/market')} aria-label="뒤로"><Icon name="back" /></button>
     <span class="row"><LevelBadge {level} /> <span class="t-caption sub">GP{String(level).padStart(2, '0')} · {g.name}</span></span>
     <button class="fav" class:on={fav} onclick={toggleFav} aria-label={fav ? '관심 해제' : '관심 추가'} aria-pressed={fav}><Icon name="star" size={22} /></button>
   </header>
@@ -416,23 +417,23 @@
     {#if !canMarket && ph !== 'closed'}<div class="t-micro sub">{ph === 'lobby' ? '개장 전에는 지정가 주문만 낼 수 있어요. 개장 순간 한 가격에 체결돼요.' : ph === 'closing' ? '마감 경매 중에는 지정가 주문만 낼 수 있어요.' : '지금은 지정가 주문만 낼 수 있어요.'}</div>{/if}
 
     {#if type === 'limit'}
-      <label class="field">
-        <span class="t-caption sub">가격 (G)</span>
+      <div class="field">
+        <span class="t-caption sub" id="lbl-price">가격 (G)</span>
         <span class="stepper">
           <button onclick={() => (price = stepTick(price, -1))} aria-label="한 단위 내리기">−</button>
-          <input class="num" inputmode="numeric" bind:value={price} aria-label="가격" />
+          <input class="num" inputmode="numeric" value={price} oninput={(e) => (price = toInt(e.currentTarget.value))} aria-labelledby="lbl-price" />
           <button onclick={() => (price = stepTick(price, 1))} aria-label="한 단위 올리기">+</button>
         </span>
         {#if offTick}<span class="t-micro danger">{won(tickSize(price))} G 단위로 정해 주세요 <button class="link" onclick={() => (price = roundTick(price))}>맞추기</button></span>{/if}
         {#if outBand && t}<span class="t-micro danger">가격 제한 범위({won(t.bandLo)}~{won(t.bandHi)} G)를 벗어났어요</span>{/if}
-      </label>
+      </div>
     {/if}
 
-    <label class="field">
-      <span class="between"><span class="t-caption sub">수량 (장)</span><span class="t-micro sub">최대 {won(maxQty)}장</span></span>
+    <div class="field">
+      <span class="between"><span class="t-caption sub" id="lbl-qty">수량 (장)</span><span class="t-micro sub">최대 {won(maxQty)}장</span></span>
       <span class="stepper">
         <button onclick={() => (qty = Math.max(1, qty - 1))} aria-label="한 장 빼기">−</button>
-        <input class="num" inputmode="numeric" bind:value={qty} aria-label="수량" />
+        <input class="num" inputmode="numeric" value={qty} oninput={(e) => (qty = toInt(e.currentTarget.value))} aria-labelledby="lbl-qty" />
         <button onclick={() => (qty += 1)} aria-label="한 장 더하기">+</button>
       </span>
       <span class="row quick">
@@ -441,7 +442,7 @@
         {/each}
         <button class="chip" onclick={() => (qty = Math.max(1, maxQty))}>최대</button>
       </span>
-    </label>
+    </div>
 
     {#if type === 'limit'}
       <details class="more" bind:open={moreOpen}>
@@ -561,9 +562,29 @@
       opacity: 0.3;
     }
   }
+  /* 상단 바 바로 밑에 붙는다 (top: 0이면 상단 바 뒤로 숨어 뒤로 버튼이 사라졌다) */
   .top {
     position: sticky;
-    top: 0;
+    top: calc(var(--top-h) + var(--safe-t));
+    z-index: 25;
+    background: var(--bg);
+    margin: 0 calc(-1 * var(--pad));
+    padding: 4px var(--pad);
+    min-height: 44px;
+  }
+  .back,
+  .fav {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .back {
+    justify-content: flex-start;
+  }
+  .fav {
+    justify-content: flex-end;
   }
   .fav {
     color: var(--text-sub);

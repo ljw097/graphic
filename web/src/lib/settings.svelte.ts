@@ -19,6 +19,8 @@ export interface Prefs {
   saver: boolean;
   favorites: number[];
   marketHint: boolean;
+  /** 첫 접속 사용 안내를 끝냈거나 건너뜀 */
+  tourDone: boolean;
 }
 
 const DEFAULTS: Prefs = {
@@ -38,6 +40,7 @@ const DEFAULTS: Prefs = {
   saver: false,
   favorites: [],
   marketHint: true,
+  tourDone: false,
 };
 
 function load(): Prefs {
@@ -61,6 +64,8 @@ export function savePrefs(remote = true) {
 
 export function mergeRemote(p: Partial<Prefs> | undefined) {
   if (!p || typeof p !== 'object') return;
+  // 사용 안내는 계정마다: 같은 기기를 다른 사람이 써도(기기 저장값이 남아 있어도) 서버에 기록이 없으면 다시 보여 준다
+  prefs.tourDone = p.tourDone === true;
   for (const k of Object.keys(DEFAULTS) as (keyof Prefs)[]) if (k in p) (prefs as any)[k] = (p as any)[k];
   savePrefs(false);
 }

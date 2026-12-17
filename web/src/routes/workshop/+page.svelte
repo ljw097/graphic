@@ -880,26 +880,31 @@
     <!-- ④ 아이템 슬롯 (확률 · 보호) -->
     {#if selected < 20}
       <div class="slots" class:faded={dim}>
+        <div class="slotwrap">
         <button class="slot" class:filled={useThermal} class:off={!thermalOk && !useThermal} onclick={() => (useThermal ? null : slotTap('thermal'))} aria-label={useThermal ? `확률 아이템: 그리스 ${needThermal}개 사용` : '확률 아이템 넣기'}>
           <span class="t-micro sub slab">확률</span>
           {#if useThermal}
             <span class="row sin"><ItemIcon id="thermal" size={20} /><span class="t-caption">그리스 {needThermal}개{busy ? '' : ` · 남음 ${Math.max(0, have.thermal - needThermal)}`}</span></span>
-            <span class="x" role="button" tabindex="0" aria-label="그리스 빼기" onclick={(e) => takeOut('thermal', e)} onkeydown={(e) => e.key === 'Enter' && takeOut('thermal', e)}>✕</span>
           {:else}
             <span class="row sin ghosticon"><ItemIcon id="thermal" size={20} /><span class="t-caption">+ 서멀 그리스</span></span>
           {/if}
         </button>
+        <!-- 빼기 버튼은 슬롯 버튼 밖에 둔다 (버튼 안 버튼은 낭독기·키보드에서 섞였다) -->
+        {#if useThermal}<button class="x" aria-label="그리스 빼기" disabled={busy} onclick={(e) => takeOut('thermal', e)}>✕</button>{/if}
+        </div>
+        <div class="slotwrap">
         <button class="slot" class:filled={useCooler} class:off={!coolerAllowed} onclick={() => (useCooler ? null : slotTap('cooler'))} aria-label={!coolerAllowed ? `쿨러는 +${COOLER_MIN}부터 쓸 수 있어요` : useCooler ? '보호 아이템: 쿨러 사용' : '보호 아이템 넣기'}>
           <span class="t-micro sub slab">보호</span>
           {#if !coolerAllowed}
             <span class="row sin ghosticon off2"><ItemIcon id="cooler" size={20} /><span class="t-caption sub">+{COOLER_MIN}부터</span></span>
           {:else if useCooler}
             <span class="row sin"><ItemIcon id="cooler" size={20} /><span class="t-caption">쿨러{busy ? '' : ` · 남음 ${Math.max(0, have.cooler - 1)}`}</span></span>
-            <span class="x" role="button" tabindex="0" aria-label="쿨러 빼기" onclick={(e) => takeOut('cooler', e)} onkeydown={(e) => e.key === 'Enter' && takeOut('cooler', e)}>✕</span>
           {:else}
             <span class="row sin ghosticon"><ItemIcon id="cooler" size={20} /><span class="t-caption">+ 쿨러</span></span>
           {/if}
         </button>
+        {#if useCooler}<button class="x" aria-label="쿨러 빼기" disabled={busy} onclick={(e) => takeOut('cooler', e)}>✕</button>{/if}
+        </div>
       </div>
       {#if lastUsed && !busy && !useThermal && !useCooler && ((lastUsed.thermal && thermalOk) || (lastUsed.cooler && have.cooler > 0 && coolerAllowed))}
         <button class="lastbtn t-caption" onclick={putLast}>지난번처럼 넣기 · {lastUsed.thermal ? '그리스' : ''}{lastUsed.thermal && lastUsed.cooler ? ' + ' : ''}{lastUsed.cooler ? '쿨러' : ''}</button>
@@ -1900,12 +1905,16 @@
   .sin {
     gap: 6px;
   }
-  .slot .x {
+  .slotwrap {
+    position: relative;
+    display: grid;
+  }
+  .slotwrap .x {
     position: absolute;
-    right: 4px;
-    top: 4px;
-    width: 28px;
-    height: 28px;
+    right: 2px;
+    top: 2px;
+    width: 36px;
+    height: 36px;
     display: grid;
     place-items: center;
     border-radius: 50%;
@@ -1994,6 +2003,7 @@
   .moves {
     display: grid;
     grid-template-columns: 1fr 1fr;
+    gap: 8px;
   }
   .mainbtn.blink :global(button) {
     animation: ready 0.5s ease-out;
@@ -2017,5 +2027,39 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .grease .film, .grease .shine, .gbadge, .waitbar i, .scrapfly, .fanbreak { animation: none; }
+  }
+  /* 휴대전화 가로: 높이가 360 안팎이라 세로로 쌓으면 하단 버튼 바가 카드 무대를 가렸다.
+     무대는 왼쪽에 붙여 두고, 전력·카드 고르기·아이템·판단·버튼은 오른쪽 칸에 둔다 */
+  @media (orientation: landscape) and (max-height: 499px) {
+    .left {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      column-gap: 16px;
+      row-gap: 10px;
+      align-items: start;
+    }
+    .left > * {
+      grid-column: 2;
+    }
+    .left > .stage {
+      grid-column: 1;
+      grid-row: 1 / span 8;
+      min-height: 0;
+      padding-top: 4px;
+      position: sticky;
+      top: calc(var(--top-h) + var(--safe-t) + 4px);
+    }
+    .powerrow {
+      height: 44px;
+    }
+    .judge {
+      min-height: 0;
+    }
+    .actbar {
+      position: static;
+      min-height: 0;
+      padding: 2px 0 8px;
+      background: none;
+    }
   }
 </style>

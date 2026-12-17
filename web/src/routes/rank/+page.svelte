@@ -180,6 +180,18 @@
 </Sheet>
 
 <style>
+  /* PC: 순위 줄이 1200 폭으로 늘어나 이름과 금액이 너무 멀어지지 않게 */
+  .page,
+  .mine {
+    max-width: 880px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  @media (hover: hover) {
+    .rrow:not(.me):hover {
+      background: color-mix(in srgb, var(--surface) 70%, transparent);
+    }
+  }
   .head h1 {
     margin: 0;
   }

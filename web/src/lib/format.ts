@@ -122,3 +122,9 @@ export const ITEM_KIND: Record<ItemId, string> = { thermal: '확률 아이템', 
 export const thermalUse = (level: number) => (level <= 9 ? 1 : level <= 14 ? 2 : level <= 17 ? 3 : 5);
 export const scrapDrop = (level: number) => (level <= 9 ? 0 : level <= 14 ? 1 : level <= 17 ? 2 : 3);
 export const appliedP = (p: number, thermal: boolean) => (thermal ? Math.min(0.95, Math.round((p + 0.05) * 1e4) / 1e4) : p);
+
+/** 숫자 칸 입력을 정수로: 숫자가 아닌 글자는 버리고, 비면 0 (bind:value는 글자로 저장해 '5'+1 → '51'이 됐다) */
+export function toInt(v: string | number | null | undefined) {
+  const n = parseInt(String(v ?? '').replace(/[^0-9]/g, ''), 10);
+  return Number.isFinite(n) ? n : 0;
+}

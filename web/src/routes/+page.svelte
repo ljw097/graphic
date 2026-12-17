@@ -326,7 +326,8 @@
       opacity: 0;
     }
   }
-  @media (min-width: 1024px) {
+  /* 노트북 이상, 그리고 휴대전화 가로(폭은 넓고 높이가 낮음)에서는 두 칸 */
+  @media (min-width: 1024px), (orientation: landscape) and (max-height: 499px) and (min-width: 640px) {
     .cols {
       flex-direction: row;
       align-items: flex-start;

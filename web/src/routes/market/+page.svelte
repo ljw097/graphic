@@ -105,6 +105,7 @@
   </div>
 
   <div class="rows">
+    {#if list.length}<div class="mrow-head t-micro sub" aria-hidden="true"><span>단계</span><span class="r">가격 · 기준가 대비</span><span class="r">흐름</span><span class="r">보유</span></div>{/if}
     {#each list as t (t.level)}
       <MarketRow {t} held={holding(t.level)} {closing} />
     {:else}

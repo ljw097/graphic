@@ -382,3 +382,15 @@ a {
     opacity: 0.45;
   }
 }
+
+/* 시세 목록 머리줄: MarketRow와 같은 칸 (맨 오른쪽 숫자가 무엇인지 알려 준다) */
+.mrow-head {
+  display: grid;
+  grid-template-columns: 84px 1fr 64px 28px;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.mrow-head .r {
+  text-align: right;
+}

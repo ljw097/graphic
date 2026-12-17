@@ -1,17 +1,21 @@
 <script lang="ts">
   // 하단 탭(모바일) + 사이드바(노트북 1024px 이상)
   import { page } from '$app/state';
-  import { app, powerNow } from '$lib/state.svelte';
+  import { app, powerNow, toast } from '$lib/state.svelte';
   import { gold, won } from '$lib/format';
   import Icon from './Icon.svelte';
 
-  const tabs = [
-    { href: '/', name: '홈', icon: 'home', match: (p: string) => p === '/' || p.startsWith('/rank') },
+  // 개장 전(로비)에는 홈이 로비이고, 강화는 잠겨 있다 (전에는 눌러도 로비로 튕겨 돌아왔다)
+  const lobby = $derived(app.event?.phase === 'lobby' || app.event?.phase === 'presim');
+  const tabs = $derived([
+    { href: lobby ? '/lobby' : '/', name: lobby ? '대기실' : '홈', icon: 'home', match: (p: string) => p === '/' || p.startsWith('/lobby') || p.startsWith('/rank') },
     { href: '/workshop', name: '강화', icon: 'workshop', match: (p: string) => p.startsWith('/workshop') },
     { href: '/market', name: '거래', icon: 'market', match: (p: string) => p.startsWith('/market') },
     { href: '/vault', name: '보관함', icon: 'vault', match: (p: string) => p.startsWith('/vault') },
     { href: '/settings', name: '설정', icon: 'settings', match: (p: string) => p.startsWith('/settings') },
-  ];
+  ]);
+  const sideTabs = $derived([...tabs.slice(0, 1), { href: '/rank', name: '순위', icon: 'rank', match: (p: string) => p.startsWith('/rank') }, ...tabs.slice(1)]);
+  const locked = (icon: string) => lobby && icon === 'workshop';
   const path = $derived(page.url.pathname);
   const active = $derived(tabs.findIndex((t) => t.match(path)));
   const full = $derived(powerNow().power >= 10 && app.event?.phase === 'open');
@@ -24,7 +28,14 @@
   });
   const itemN = $derived((app.bal?.items?.thermal ?? 0) + (app.bal?.items?.cooler ?? 0));
 
+  function guard(e: MouseEvent, icon: string) {
+    if (!locked(icon)) return false;
+    e.preventDefault();
+    toast('조립·강화는 개장 후에 열려요');
+    return true;
+  }
   function tap(e: MouseEvent, i: number) {
+    if (guard(e, tabs[i].icon)) return;
     if (i === active && path === tabs[i].href) {
       e.preventDefault();
       scrollTo({ top: 0, behavior: 'smooth' });
@@ -32,11 +43,14 @@
   }
 </script>
 
-<nav class="tabs" aria-label="주 메뉴">
+<svelte:window onkeydown={(e) => expanded && e.key === 'Escape' && (expanded = false)} />
+
+<nav class="tabs" aria-label="주 메뉴" data-tour="nav">
+  <div class="tabsin">
   {#each tabs as t, i}
-    <a href={t.href} class:on={i === active} aria-current={i === active ? 'page' : undefined} onclick={(e) => tap(e, i)}>
+    <a href={t.href} class:on={i === active} class:locked={locked(t.icon)} aria-current={i === active ? 'page' : undefined} aria-disabled={locked(t.icon) || undefined} data-tour="nav-{t.icon}" onclick={(e) => tap(e, i)}>
       <span class="ic">
-        <Icon name={t.icon} />
+        {#if locked(t.icon)}<Icon name="lock" />{:else}<Icon name={t.icon} />{/if}
         {#if t.icon === 'market' && app.pendingOrders > 0}<span class="badge num">{app.pendingOrders}</span>{/if}
         {#if t.icon === 'workshop' && full}<span class="dot"></span>{/if}
         {#if t.icon === 'vault' && app.vaultBadge}{#key app.vaultBadge.id}<span class="badge pop num" data-vault-target>+{app.vaultBadge.n}</span>{/key}{/if}
@@ -45,16 +59,19 @@
     </a>
   {/each}
   <span class="ind" style:transform="translateX({active * 100}%)" style:opacity={active < 0 ? 0 : 1}><i></i></span>
+  </div>
 </nav>
 
-<aside class="side" class:expanded aria-label="주 메뉴">
+<!-- 레일을 펼쳤을 때: 가림막을 누르면 접힌다 -->
+{#if expanded}<button class="railscrim" aria-label="메뉴 접기" tabindex="-1" onclick={() => (expanded = false)}></button>{/if}
+<aside class="side" class:expanded aria-label="주 메뉴" data-tour="nav">
   <button class="railtoggle" onclick={() => (expanded = !expanded)} aria-label={expanded ? '메뉴 접기' : '메뉴 펼치기'} aria-expanded={expanded}>
     <Icon name={expanded ? 'back' : 'chev'} size={18} />
   </button>
   <div class="brand t-headline">그래픽카드<br />강화 거래소</div>
-  {#each [...tabs.slice(0, 1), { href: '/rank', name: '순위', icon: 'rank', match: (p: string) => p.startsWith('/rank') }, ...tabs.slice(1)] as t}
-    <a href={t.href} class:on={t.href === '/' ? path === '/' : t.match(path)}>
-      <Icon name={t.icon} size={20} />
+  {#each sideTabs as t}
+    <a href={t.href} class:on={t.icon === 'home' ? path === '/' || path.startsWith('/lobby') : t.match(path)} class:locked={locked(t.icon)} aria-disabled={locked(t.icon) || undefined} data-tour="nav-{t.icon}" title={t.name} onclick={(e) => guard(e, t.icon)}>
+      {#if locked(t.icon)}<Icon name="lock" size={20} />{:else}<Icon name={t.icon} size={20} />{/if}
       <span class="lbl">{t.name}</span>
       {#if t.icon === 'market' && app.pendingOrders > 0}<span class="sbadge num">{app.pendingOrders}</span>{/if}
     </a>
@@ -79,6 +96,18 @@
     padding-bottom: var(--safe-b);
     background: var(--bg);
     border-top: 1px solid var(--line);
+  }
+  /* 태블릿 세로처럼 넓은 화면에서도 탭 묶음은 가운데 560 안에 (전에는 1000px 넘게 퍼졌다) */
+  .tabsin {
+    position: relative;
+    display: flex;
+    width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+  }
+  .tabs a.locked,
+  .side a.locked {
+    opacity: 0.55;
   }
   .tabs a {
     flex: 1;
@@ -126,7 +155,7 @@
   .ind {
     position: absolute;
     left: 0;
-    bottom: calc(4px + var(--safe-b));
+    bottom: 4px;
     width: 20%;
     display: flex;
     justify-content: center;
@@ -155,6 +184,24 @@
   }
   .railtoggle {
     display: none;
+  }
+  .railscrim {
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    background: var(--scrim);
+    animation: fade var(--quick);
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (hover: hover) {
+    .side a:not(.on):hover {
+      background: color-mix(in srgb, var(--surface) 60%, transparent);
+      color: var(--text);
+    }
   }
   /* 왼쪽 메뉴: 태블릿 가로·작은 노트북·휴대전화 가로는 아이콘 레일, PC(1280 이상)는 220 사이드바 */
   @media (min-width: 1024px), (orientation: landscape) and (max-height: 499px) {

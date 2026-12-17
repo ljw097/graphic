@@ -3,7 +3,9 @@
   import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
   import { onMount } from 'svelte';
   import { page } from '$app/state';
-  import { goto } from '$app/navigation';
+  import { goto, afterNavigate } from '$app/navigation';
+  import { noteNavigation } from '$lib/back';
+  import Tour from '$lib/components/Tour.svelte';
   import { api } from '$lib/api';
   import { app, syncTime, loadEvent } from '$lib/state.svelte';
   import { applyPrefs } from '$lib/settings.svelte';
@@ -24,8 +26,10 @@
   const routeKey = $derived(page.route.id ?? path);
   // 운영자 화면은 참가자 세션·하단 탭·단계별 자동 이동과 무관하게 따로 돈다
   const isAdmin = $derived(path === '/admin' || path.startsWith('/admin/'));
-  const bare = $derived(path.startsWith('/login') || path.startsWith('/result') || path.startsWith('/lobby'));
-  const tabRoots = ['/', '/workshop', '/market', '/vault', '/settings'];
+  // 로비에도 메뉴를 보인다 (메뉴가 없어 설정·순위로 갈 길이 없었다)
+  const bare = $derived(path.startsWith('/login') || path.startsWith('/result'));
+  afterNavigate(({ from }) => noteNavigation(from));
+  const tabRoots = ['/', '/lobby', '/workshop', '/market', '/vault', '/settings'];
   const isSub = $derived(!tabRoots.includes(path));
   // 탭 제목: 화면이 바뀌면 화면 낭독기도 이 제목을 읽는다
   const NAMES: [string, string][] = [
@@ -55,7 +59,7 @@
     }
     if (path.startsWith('/login')) return goto(ph === 'closed' ? '/result' : ph === 'lobby' ? '/lobby' : '/', { replaceState: true });
     if (ph === 'closed' && !['/result', '/vault', '/rank', '/settings', '/verify'].some((p) => path.startsWith(p))) return goto('/result', { replaceState: true });
-    if (ph === 'lobby' && !['/lobby', '/market', '/settings', '/rank'].some((p) => path.startsWith(p))) return goto('/lobby', { replaceState: true });
+    if (ph === 'lobby' && !['/lobby', '/market', '/settings', '/rank', '/vault'].some((p) => path.startsWith(p))) return goto('/lobby', { replaceState: true });
     if ((ph === 'open' || ph === 'closing') && (path.startsWith('/lobby') || path.startsWith('/result'))) return goto('/', { replaceState: true });
   }
 
@@ -136,6 +140,7 @@
   <Overlays />
   <MacroGuard />
   {#if app.authed && !bare}<HourBox />{/if}
+  {#if app.authed && !bare && !app.suspended}<Tour />{/if}
 {/if}
 {#if app.suspended && !isAdmin}<SuspendedScreen />{/if}
 

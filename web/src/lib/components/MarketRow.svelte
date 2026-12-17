@@ -29,7 +29,7 @@
     </span>
   </span>
   <Spark data={t.spark} />
-  <span class="held num t-caption">{held || ''}</span>
+  <span class="held num t-caption" aria-label={held ? `보유 ${held}장` : undefined}>{held || ''}</span>
 </a>
 
 <style>
@@ -61,6 +61,11 @@
     border-radius: 999px;
     padding: 1px 6px;
     font-weight: 600;
+  }
+  @media (hover: hover) {
+    .mrow:hover {
+      background: color-mix(in srgb, var(--surface) 70%, transparent);
+    }
   }
   .held {
     text-align: right;
