@@ -371,7 +371,7 @@
     <!-- 본문 열 안에서 하단 탭 위에 붙는 버튼 바 (D2): 본문 폭에 맞고 내용을 가리지 않는다 -->
     <div class="actions">
       <Button kind="up" onclick={() => openSheet('buy')} disabled={ph === 'closed'}>{T.buy}</Button>
-      <Button kind="down" onclick={() => openSheet('sell')} disabled={ph === 'closed' || available(level) < 1}>{available(level) < 1 && ph !== 'closed' ? '가진 카드가 없어요' : T.sell}</Button>
+      <Button kind="down" onclick={() => openSheet('sell')} disabled={ph === 'closed' || available(level) < 1}>{available(level) < 1 && ph !== 'closed' ? '카드 없음' : T.sell}</Button>
     </div>
   {/if}
 </div>

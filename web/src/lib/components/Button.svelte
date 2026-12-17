@@ -64,6 +64,15 @@
       background var(--quick);
     line-height: 1.2;
     text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    min-width: 0;
+  }
+  @media (max-width: 374px) {
+    .btn {
+      font-size: 15px;
+      padding: 0 10px;
+    }
   }
   .btn:active:not(:disabled) {
     transform: scale(0.97);

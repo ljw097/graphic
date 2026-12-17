@@ -336,4 +336,8 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+  .switch {
+    flex: none;
+    white-space: nowrap;
+  }
 </style>

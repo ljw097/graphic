@@ -25,8 +25,14 @@
 <style>
   .price {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 8px;
+    column-gap: 8px;
+    min-width: 0;
+  }
+  .p,
+  .c {
+    white-space: nowrap;
   }
   .p {
     border-radius: 4px;

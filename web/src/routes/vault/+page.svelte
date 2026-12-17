@@ -329,6 +329,13 @@
   .craftrow {
     gap: 8px;
   }
+  .card > .between > b {
+    flex: none;
+    white-space: nowrap;
+  }
+  .card > .between > .t-caption {
+    text-align: right;
+  }
   .craftrow > .row {
     flex: 1;
     min-width: 0;

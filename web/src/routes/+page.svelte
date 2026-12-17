@@ -281,11 +281,19 @@
   }
   .chips {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
   }
   .chips .chip {
-    flex: 1;
+    flex: 1 1 auto;
     justify-content: center;
+    white-space: nowrap;
+  }
+  /* 좁은 폰에서는 2칸씩 두 줄 */
+  @media (max-width: 400px) {
+    .chips .chip {
+      flex-basis: calc(50% - 4px);
+    }
   }
   .chip.full {
     border-color: var(--warn);
@@ -296,7 +304,7 @@
   }
   .mv {
     display: grid;
-    grid-template-columns: 52px 1fr 64px;
+    grid-template-columns: 52px minmax(0, 1fr) 56px;
     align-items: center;
     gap: 8px;
     min-height: 40px;

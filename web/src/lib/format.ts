@@ -103,8 +103,8 @@ export function share(x: number | null | undefined, digits = 1) {
 export const T = {
   buy: '매수',
   sell: '매도',
-  goBuy: (lv: number) => `+${lv} 매수하러 가기`,
-  goSell: (lv: number) => `+${lv} 매도하러 가기`,
+  goBuy: (lv: number) => `+${lv} 매수하기`,
+  goSell: (lv: number) => `+${lv} 매도하기`,
   bought: '매수했어요',
   sold: '매도했어요',
   market: '시장가',

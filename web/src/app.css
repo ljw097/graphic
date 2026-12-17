@@ -126,6 +126,9 @@ html,
 body {
   margin: 0;
   padding: 0;
+  /* 한글이 낱자 단위로 끊기지 않게: 어절 단위로 줄바꿈, 넘칠 때만 아무 곳에서나 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   background: var(--bg);
   color: var(--text);
   font-family:

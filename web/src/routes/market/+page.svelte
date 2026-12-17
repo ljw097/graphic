@@ -147,6 +147,16 @@
     gap: 0;
     margin: -11px -5px;
     white-space: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .sorts::-webkit-scrollbar {
+    display: none;
+  }
+  .head > span:first-child {
+    flex: none;
+    white-space: nowrap;
   }
   /* 글자만 보이는 정렬 버튼도 누르는 높이는 44px */
   .sorts button {

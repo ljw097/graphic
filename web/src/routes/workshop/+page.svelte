@@ -4,7 +4,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { api, ApiError, newKey } from '$lib/api';
-  import { app, powerNow, available, toast, loadSummary, items } from '$lib/state.svelte';
+  import { app, powerNow, available, toast, loadSummary, items, setBalance } from '$lib/state.svelte';
   import { gold, won, mss, fee, gradeOf, gradeColor, gradeInk, oddsTone, thermalUse, scrapDrop, appliedP, ITEM_NAMES, ITEM_SHORT, T } from '$lib/format';
   import { fx, prefs } from '$lib/settings.svelte';
   import { haptic } from '$lib/haptics';
@@ -85,6 +85,25 @@
     else useCooler = true;
     itemSheet = null;
     haptic(10);
+  }
+  // 강화 화면에서 바로 조합: 조각으로 만들고 시트는 그대로 둬서 곧바로 넣을 수 있게
+  const CRAFT_COST = { thermal: 3, cooler: 10 } as const;
+  let crafting = $state(false);
+  let crafted = $state(0);
+  async function craftHere(kind: 'thermal' | 'cooler') {
+    if (crafting) return;
+    crafting = true;
+    try {
+      const r = await api('/items/craft', { method: 'POST', body: { item: kind, qty: 1 }, key: true });
+      if (r.balance) setBalance(r.balance);
+      crafted = Date.now();
+      haptic(10);
+      toast(`${ITEM_NAMES[kind]} 1개를 만들었어요`, 'success');
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : '만들지 못했어요', 'error');
+    } finally {
+      crafting = false;
+    }
   }
   function takeOut(kind: 'thermal' | 'cooler', e?: Event) {
     e?.stopPropagation();
@@ -928,8 +947,17 @@
         <Button onclick={() => putIn(id)}>넣기 · {ITEM_SHORT[id]} {need}개</Button>
       {:else}
         <div class="t-caption sub">{n ? `${need - n}개가 모자라요` : '가진 게 없어요'}</div>
-        <Button ghost onclick={() => goto('/vault?tab=items')}>보관함에서 얻기</Button>
       {/if}
+      <div class="card surface craftbox">
+        <div class="between craftline">
+          <span class="row sin"><ItemIcon id="scrap" size={20} />{#key crafted}<span class="num t-caption" class:bump={crafted > 0}>가진 조각 {have.scrap}개 · {CRAFT_COST[id]}개 필요</span>{/key}</span>
+          <Button small ghost busy={crafting} disabled={!open || have.scrap < CRAFT_COST[id]} onclick={() => craftHere(id)}>
+            {have.scrap < CRAFT_COST[id] ? `조각 ${CRAFT_COST[id] - have.scrap}개 부족` : `조각 ${CRAFT_COST[id]}개로 만들기`}
+          </Button>
+        </div>
+        <div class="t-micro sub">{open ? '부품 조각은 희귀(+10) 이상 카드가 탈 때와 정각 상자에서 나와요' : '개장 중에만 만들 수 있어요'}</div>
+      </div>
+      {#if n < need}<Button ghost onclick={() => goto('/vault?tab=items')}>보관함에서 사기</Button>{/if}
     </div>
   {/if}
 </Sheet>
@@ -1749,6 +1777,16 @@
   .pickitem {
     gap: 12px;
     align-items: flex-start;
+  }
+  .craftbox {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+  }
+  .craftline > :global(button) {
+    flex: none;
+    width: auto;
   }
   /* ⑤ 판단 카드 자리 고정 */
   .judge {
