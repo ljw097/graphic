@@ -825,18 +825,18 @@
             <span class="row sin"><ItemIcon id="thermal" size={20} /><span class="t-caption">그리스 {needThermal}개 · 남음 {have.thermal - needThermal}</span></span>
             <span class="x" role="button" tabindex="0" aria-label="그리스 빼기" onclick={(e) => takeOut('thermal', e)} onkeydown={(e) => e.key === 'Enter' && takeOut('thermal', e)}>✕</span>
           {:else}
-            <span class="t-caption">+ 확률 아이템</span>
+            <span class="row sin ghosticon"><ItemIcon id="thermal" size={20} /><span class="t-caption">+ 서멀 그리스</span></span>
           {/if}
         </button>
         <button class="slot" class:filled={useCooler} class:off={!coolerAllowed} onclick={() => (useCooler ? null : slotTap('cooler'))} aria-label={!coolerAllowed ? `쿨러는 +${COOLER_MIN}부터 쓸 수 있어요` : useCooler ? '보호 아이템: 쿨러 사용' : '보호 아이템 넣기'}>
           <span class="t-micro sub slab">보호</span>
           {#if !coolerAllowed}
-            <span class="t-caption sub">−</span>
+            <span class="row sin ghosticon off2"><ItemIcon id="cooler" size={20} /><span class="t-caption sub">+{COOLER_MIN}부터</span></span>
           {:else if useCooler}
             <span class="row sin"><ItemIcon id="cooler" size={20} /><span class="t-caption">쿨러 · 남음 {have.cooler - 1}</span></span>
             <span class="x" role="button" tabindex="0" aria-label="쿨러 빼기" onclick={(e) => takeOut('cooler', e)} onkeydown={(e) => e.key === 'Enter' && takeOut('cooler', e)}>✕</span>
           {:else}
-            <span class="t-caption">+ 쿨러</span>
+            <span class="row sin ghosticon"><ItemIcon id="cooler" size={20} /><span class="t-caption">+ 쿨러</span></span>
           {/if}
         </button>
       </div>
@@ -1764,6 +1764,22 @@
     border-radius: 50%;
     color: var(--text-sub);
     cursor: pointer;
+  }
+  /* 빈 슬롯: 색 바랜 아이콘으로 무엇을 넣는 칸인지 보여준다 */
+  .ghosticon :global(svg) {
+    flex: none;
+    filter: grayscale(0.5);
+    opacity: 0.7;
+    transition: opacity 0.2s, filter 0.2s;
+  }
+  .slot:hover .ghosticon:not(.off2) :global(svg),
+  .slot:focus-visible .ghosticon:not(.off2) :global(svg) {
+    filter: none;
+    opacity: 0.8;
+  }
+  .ghosticon.off2 :global(svg) {
+    filter: grayscale(1);
+    opacity: 0.5;
   }
   .lastbtn {
     align-self: flex-start;
