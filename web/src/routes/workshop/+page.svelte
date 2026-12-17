@@ -781,7 +781,7 @@
             <div class="odds num">
               <span class="pct {oddsTone(pNow)}">
                 성공 {#if useThermal && pNow !== pBase}<s class="sub t-caption">{Math.round(pBase * 100)}%</s> → {/if}<b><Counter value={Math.round(pNow * 100)} />%</b>
-                {#if useThermal}<span class="plus">+{Math.round((pNow - pBase) * 100)}%</span>{/if}
+                {#if useThermal}<span class="plus">{pNow > pBase ? `+${Math.round((pNow - pBase) * 100)}%` : '최대'}</span>{/if}
               </span>
             </div>
             {#if useCooler}
@@ -803,7 +803,7 @@
         <button class="slot" class:filled={useThermal} class:off={!thermalOk && !useThermal} onclick={() => (useThermal ? null : slotTap('thermal'))} aria-label={useThermal ? `확률 아이템: 그리스 ${needThermal}개 사용` : '확률 아이템 넣기'}>
           <span class="t-micro sub slab">확률</span>
           {#if useThermal}
-            <span class="row sin"><ItemIcon id="thermal" size={20} /><span class="t-caption">그리스 {needThermal}개 사용 · 남음 {have.thermal - needThermal}</span></span>
+            <span class="row sin"><ItemIcon id="thermal" size={20} /><span class="t-caption">그리스 {needThermal}개 · 남음 {have.thermal - needThermal}</span></span>
             <span class="x" role="button" tabindex="0" aria-label="그리스 빼기" onclick={(e) => takeOut('thermal', e)} onkeydown={(e) => e.key === 'Enter' && takeOut('thermal', e)}>✕</span>
           {:else}
             <span class="t-caption">+ 확률 아이템</span>
@@ -922,7 +922,9 @@
           <div class="t-caption sub">{id === 'thermal' ? `이번 강화 성공 확률 +5%p (최대 95%) · +${selected}에서는 ${need}개를 써요` : '실패해도 타지 않고 한 단계 내려가요 · 1개를 써요'}</div>
         </div>
       </div>
-      {#if n >= need}
+      {#if id === 'thermal' && appliedP(pBase, true) <= pBase}
+        <div class="t-caption sub">이미 최대 확률({Math.round(pBase * 100)}%)이라 넣어도 효과가 없어요</div>
+      {:else if n >= need}
         <Button onclick={() => putIn(id)}>넣기 · {ITEM_SHORT[id]} {need}개</Button>
       {:else}
         <div class="t-caption sub">{n ? `${need - n}개가 모자라요` : '가진 게 없어요'}</div>

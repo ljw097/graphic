@@ -86,7 +86,7 @@ export function createServer(app: App) {
   const server = http.createServer(async (rq, rs) => {
     const url = new URL(rq.url ?? '/', 'http://x');
     secHeaders(rs);
-    const isApi = url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin/');
+    const isApi = url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin/v1/');
     if (!isApi) return serveStatic(url.pathname, rs);
     const ip = clientIp(rq, app.cfg.trustProxy);
     const res: Res = { status: 200, headers: {}, body: null };

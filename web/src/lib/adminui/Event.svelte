@@ -1,0 +1,246 @@
+<script lang="ts">
+  import { adm, admin, poll, run, ask } from './store.svelte';
+  import { won, gold, clock } from '$lib/format';
+  import { PHASE_NAMES, downloadText } from '$lib/admin';
+  let { screen }: { screen: 'notice' | 'time' | 'settle' } = $props();
+
+  // ── 공지 ──
+  let text = $state('');
+  let feed = $state<any[]>([]);
+  async function loadFeed() {
+    feed = (await admin('/broadcasts')).items;
+  }
+  async function send() {
+    const a = await ask({ title: '전체 공지 보내기', effect: `모든 참가자 화면 위에 '${text}'가 떠요` });
+    if (!a.ok) return;
+    if (await run('공지', () => admin('/broadcasts', { method: 'POST', body: { text } }))) text = '';
+    loadFeed();
+  }
+
+  // ── 이벤트 시간 ──
+  let ev = $state<any>(null);
+  let openAt = $state('');
+  let endsAt = $state('');
+  async function loadEv() {
+    ev = await admin('/event');
+  }
+  const hm = (t: number) => new Date(t).toTimeString().slice(0, 5);
+  const toTs = (v: string) => {
+    if (!v) return undefined;
+    const [h, m] = v.split(':').map(Number);
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    if (d.getTime() < Date.now() - 12 * 3600_000) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  };
+  async function reschedule(which: 'open' | 'end') {
+    const ts = toTs(which === 'open' ? openAt : endsAt);
+    if (!ts) return;
+    const a = await ask(
+      which === 'open'
+        ? { title: `개장 시각을 ${hm(ts)}로`, effect: `"개장 시각이 ${hm(ts)}로 바뀌었어요" 공지가 나가요` }
+        : { title: `마감 시각을 ${hm(ts)}로`, effect: `"마감 시각이 ${hm(ts)}로 바뀌었어요" 공지가 나가요`, phrase: '마감 변경', danger: true },
+    );
+    if (a.ok) await run('일정 변경', () => admin('/event/schedule', { method: 'POST', body: which === 'open' ? { openAt: ts } : { endsAt: ts } }));
+    loadEv();
+  }
+  async function openNow() {
+    const a = await ask({ title: '지금 개장', effect: "'지금 개장해요!' 공지가 나가고 로비 화면이 거래 화면으로 바뀌어요", phrase: '지금 개장', danger: true });
+    if (a.ok) await run('지금 개장', () => admin('/event/schedule', { method: 'POST', body: { openAt: Date.now() } }));
+    loadEv();
+  }
+  async function extend(min: number) {
+    const a = await ask({ title: `마감 ${min}분 연장`, effect: '참가자 화면의 남은 시간이 늘어나요' });
+    if (a.ok) await run(`${min}분 연장`, () => admin('/event/phase', { method: 'POST', body: { extendMinutes: min } }));
+    loadEv();
+  }
+  // 타임라인: 로비 → 개장 → 취소 금지 → 명목 마감(마감 경매 시작) → 실제 마감
+  const tl = $derived.by(() => {
+    if (!ev) return null;
+    const a = ev.lobbyAt;
+    const b = ev.endsAt + (ev.randomEndMaxMs ?? 0);
+    const span = b - a || 1;
+    const x = (t: number) => Math.max(0, Math.min(100, ((t - a) / span) * 100));
+    return {
+      segs: [
+        { name: '로비', from: x(ev.lobbyAt), to: x(ev.t0), c: 'var(--text-sub)' },
+        { name: '개장', from: x(ev.t0), to: x(ev.cancelFreezeAt ?? ev.closingAt), c: 'var(--success)' },
+        { name: '취소 금지', from: x(ev.cancelFreezeAt ?? ev.closingAt), to: x(ev.closingAt), c: 'var(--warn)' },
+        { name: '마감 경매', from: x(ev.closingAt), to: x(ev.endsAt), c: 'var(--danger)' },
+        { name: '실제 마감 구간', from: x(ev.endsAt), to: 100, c: '#555' },
+      ],
+      now: x(Date.now()),
+    };
+  });
+
+  // ── 정산 ──
+  let st = $state<any>(null);
+  async function loadSt() {
+    st = await admin('/settlement');
+  }
+  const SRC: Record<string, string> = { auction: '경매 체결', vwap: '30분 VWAP', mid: '중간 호가', bid: '팔면 받는 값', cost: '들어간 비용' };
+  async function request() {
+    const a = await ask({ title: '최종 순위 확정 요청', effect: '다른 책임자가 승인하면 참가자 결과 화면이 확정돼요' });
+    if (a.ok) await run('확정 요청', () => admin('/settlement/request', { method: 'POST' }));
+    loadSt();
+  }
+  async function approve() {
+    const a = await ask({ title: '최종 순위 승인', effect: "'최종 순위가 확정됐어요' 소식이 나가고 결과가 공개돼요", phrase: '순위 확정', danger: true });
+    if (a.ok) await run('정산 승인', () => admin('/settlement/approve', { method: 'POST' }));
+    loadSt();
+  }
+  async function exportCsv() {
+    const r = await admin('/settlement/export');
+    downloadText('result.csv', r.csv);
+  }
+
+  $effect(() => {
+    if (screen === 'notice') return poll(loadFeed, 10_000);
+    if (screen === 'time') return poll(loadEv, 5000);
+    return poll(loadSt, 10_000);
+  });
+</script>
+
+{#if screen === 'notice'}
+  <header class="head"><h1>공지·소식</h1></header>
+  <div class="card form">
+    <textarea class="inp ta" maxlength="80" bind:value={text} placeholder="모든 참가자에게 보낼 공지 (80자)" aria-label="공지 내용"></textarea>
+    <div class="between"><span class="sub">{text.length}/80</span><button class="btn primary big" disabled={!text.trim()} onclick={send}>보내기</button></div>
+  </div>
+  <h3>최근 소식</h3>
+  <ul class="plain">{#each feed as f}<li><span class="sub">{clock(f.at)}</span> {f.text}</li>{/each}</ul>
+{:else if screen === 'time'}
+  <header class="head"><h1>이벤트 시간</h1></header>
+  {#if ev && tl}
+    <div class="card">
+      <div class="sub">{PHASE_NAMES[ev.phase] ?? ev.phase} · 마감 경매 시작 {clock(ev.closingAt)} · 명목 마감 {clock(ev.endsAt)}</div>
+      <div class="tl" aria-hidden="true">
+        {#each tl.segs as s}<span class="seg" style:left="{s.from}%" style:width="{Math.max(0, s.to - s.from)}%" style:background={s.c} title={s.name}></span>{/each}
+        <span class="now" style:left="{tl.now}%"></span>
+      </div>
+      <div class="legend">{#each tl.segs as s}<span><i style:background={s.c}></i>{s.name}</span>{/each}</div>
+    </div>
+    <div class="grid2">
+      <div class="card form">
+        <b>개장 시각</b>
+        <div class="sub">지금 {clock(ev.t0)}</div>
+        <div class="row gap"><input class="inp" type="time" bind:value={openAt} aria-label="새 개장 시각" /><button class="btn" disabled={!openAt || ev.phase !== 'lobby'} onclick={() => reschedule('open')}>바꾸기</button><button class="btn red" disabled={ev.phase !== 'lobby'} onclick={openNow}>지금 개장</button></div>
+        {#if openAt}<div class="sub">미리보기: "개장 시각이 {openAt}로 바뀌었어요"</div>{/if}
+      </div>
+      <div class="card form">
+        <b>마감 시각</b>
+        <div class="sub">지금 {clock(ev.endsAt)}</div>
+        <div class="row gap"><input class="inp" type="time" bind:value={endsAt} aria-label="새 마감 시각" /><button class="btn red" disabled={!endsAt || ev.phase === 'closing' || ev.phase === 'closed'} onclick={() => reschedule('end')}>바꾸기</button></div>
+        {#if endsAt}<div class="sub">미리보기: "마감 시각이 {endsAt}로 바뀌었어요"</div>{/if}
+      </div>
+      <div class="card form">
+        <b>연장</b>
+        <div class="sub">남은 연장 가능 {Math.round(ev.extendLeftMs / 60_000)}분 (합계 30분)</div>
+        <div class="row gap">{#each [5, 10, 15] as m}<button class="btn" disabled={ev.extendLeftMs < 60_000} onclick={() => extend(m)}>+{m}분</button>{/each}</div>
+      </div>
+    </div>
+  {/if}
+{:else}
+  <header class="head"><h1>마감 정산</h1><div class="acts"><button class="btn" onclick={exportCsv}>결과 CSV</button></div></header>
+  {#if st}
+    <div class="card">
+      <b>상태: {st.settlement.status === 'approved' ? '확정됨' : st.settlement.status === 'requested' ? '승인 대기' : '요청 전'}</b>
+      {#if st.settlement.requestedBy}<div class="sub">요청 {st.settlement.requestedBy} · {clock(st.settlement.requestedAt)}</div>{/if}
+      {#if st.settlement.approvedBy}<div class="sub">승인 {st.settlement.approvedBy} · {clock(st.settlement.approvedAt)}</div>{/if}
+      <div class="row gap" style="margin-top:8px">
+        <button class="btn primary" disabled={st.phase !== 'closed' || st.settlement.status !== 'none'} onclick={request}>확정 요청</button>
+        <button class="btn red" disabled={st.settlement.status !== 'requested' || st.settlement.requestedBy === adm.me?.name} onclick={approve}>승인</button>
+      </div>
+      {#if st.settlement.status === 'requested' && st.settlement.requestedBy === adm.me?.name}<div class="sub">내가 낸 요청은 다른 책임자가 승인해요</div>{/if}
+      {#if st.phase !== 'closed'}<div class="sub">이벤트가 끝난 뒤에 확정할 수 있어요</div>{/if}
+    </div>
+    <div class="grid2">
+      <div>
+        <h3>종목별 마감가</h3>
+        <table class="tbl"><thead><tr><th>단계</th><th class="r">마감가</th><th class="r">평가가</th><th>근거</th></tr></thead><tbody>
+          {#each st.prices as p}<tr><td>+{p.level}</td><td class="r num">{p.final === null ? '–' : won(p.final)}</td><td class="r num">{won(p.valuation)}</td><td class="sub">{SRC[p.source] ?? p.source ?? '–'}</td></tr>{/each}
+        </tbody></table>
+      </div>
+      <div>
+        <h3>순위 미리보기</h3>
+        <table class="tbl"><tbody>{#each st.preview as e}<tr><td class="num">{e.rank}</td><td>{e.nickname}</td><td class="r num">{gold(e.total)}</td></tr>{/each}</tbody></table>
+      </div>
+    </div>
+  {/if}
+{/if}
+
+<style>
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ta {
+    min-height: 80px;
+    resize: vertical;
+    font-size: 16px;
+    padding: 10px;
+  }
+  .big {
+    height: 44px;
+    min-width: 120px;
+  }
+  .plain {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    font-size: 13px;
+  }
+  .plain li {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .grid2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .gap {
+    gap: 8px;
+  }
+  .tl {
+    position: relative;
+    height: 18px;
+    border-radius: 9px;
+    background: var(--line);
+    margin: 12px 0 6px;
+    overflow: hidden;
+  }
+  .seg {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    opacity: 0.75;
+  }
+  .now {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    width: 3px;
+    background: var(--text);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--text-sub);
+  }
+  .legend i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    margin-right: 4px;
+  }
+  h3 {
+    font-size: 14px;
+    margin: 14px 0 4px;
+  }
+</style>

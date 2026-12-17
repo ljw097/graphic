@@ -48,9 +48,61 @@ export async function admin<T = any>(path: string, opts: { method?: string; body
   } catch {
     /* 빈 응답 */
   }
-  if (!r.ok) throw new AdminError(j?.code ?? 'ERROR', j?.message ?? `요청이 실패했어요 (${r.status})`, r.status);
+  if (!r.ok) {
+    const err = new AdminError(j?.code ?? 'ERROR', j?.message ?? `요청이 실패했어요 (${r.status})`, r.status);
+    onAdminError?.(err);
+    throw err;
+  }
   return j as T;
 }
+
+/** 잠김(ADMIN_IDLE)·만료(FORBIDDEN)를 화면 한 곳에서 받는다 */
+let onAdminError: ((e: AdminError) => void) | null = null;
+export function setAdminErrorHandler(fn: ((e: AdminError) => void) | null) {
+  onAdminError = fn;
+}
+
+export type OpRole = 'observer' | 'staff' | 'operator' | 'chief';
+export const ROLE_RANK: Record<OpRole, number> = { observer: 0, staff: 1, operator: 2, chief: 3 };
+export const ROLE_NAMES: Record<OpRole, string> = { observer: '관찰자', staff: '현장 스태프', operator: '운영자', chief: '책임자' };
+export const can = (role: OpRole | undefined, min: OpRole) => !!role && ROLE_RANK[role] >= ROLE_RANK[min];
+
+export type ScreenId =
+  | 'dash' | 'broadcast'
+  | 'accounts' | 'sanctions'
+  | 'levels' | 'trades' | 'vi' | 'dealer'
+  | 'itemstats' | 'shop'
+  | 'aiperf' | 'aiknobs' | 'rumors'
+  | 'notice' | 'time' | 'settle'
+  | 'alerts' | 'sessions' | 'audit'
+  | 'adjust' | 'approvals'
+  | 'system' | 'snapshots' | 'operators';
+
+/** 9개 묶음 · 화면 · 최소 역할 */
+export const MENU: { group: string; items: [ScreenId, string, OpRole][] }[] = [
+  { group: '대시보드', items: [['dash', '실시간 현황', 'observer'], ['broadcast', '송출 화면', 'observer']] },
+  { group: '참가자', items: [['accounts', '참가자 목록·상세', 'staff'], ['sanctions', '제재 기록', 'staff']] },
+  { group: '시장', items: [['levels', '종목 현황', 'operator'], ['trades', '체결·주문 조회', 'staff'], ['vi', 'VI·가격 제한', 'operator'], ['dealer', '중고 매입상', 'operator']] },
+  { group: '아이템', items: [['itemstats', '아이템 현황', 'operator'], ['shop', '상점 운영', 'operator']] },
+  { group: 'AI', items: [['aiperf', '성향별 성과', 'operator'], ['aiknobs', '조절·비상 정지', 'operator'], ['rumors', '시장 소문', 'operator']] },
+  { group: '이벤트', items: [['notice', '공지·소식', 'staff'], ['time', '이벤트 시간', 'operator'], ['settle', '마감 정산', 'chief']] },
+  { group: '보안', items: [['alerts', '경보 처리함', 'staff'], ['sessions', '접속·세션', 'operator'], ['audit', '감사 로그', 'observer']] },
+  { group: '보정', items: [['adjust', '지급·회수 요청', 'chief'], ['approvals', '승인 대기열', 'chief']] },
+  { group: '시스템', items: [['system', '서버 상태', 'operator'], ['snapshots', '스냅샷', 'chief'], ['operators', '운영자 계정', 'chief']] },
+];
+
+export function downloadText(name: string, text: string, type = 'text/csv') {
+  const blob = new Blob(['\ufeff' + text], { type: type + ';charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+export const csvCell = (v: unknown) => {
+  const s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
 
 export const ALERT_TYPES: Record<string, string> = {
   macro: '매크로 의심',

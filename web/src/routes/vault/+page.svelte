@@ -329,6 +329,17 @@
   .craftrow {
     gap: 8px;
   }
+  .craftrow > .row {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+    white-space: nowrap;
+  }
+  .craftrow > :global(button) {
+    flex: none;
+    width: auto;
+    min-width: 96px;
+  }
   .ic {
     gap: 2px;
   }
