@@ -201,3 +201,4 @@ web/      SvelteKit 2 + Svelte 5 (정적 SPA, adapter-static), PWA
 - 한 장의 PNG에 프레임을 **가로로** 이어 붙입니다 (팬 회전 애니메이션). `frames: 1` 이면 정지 그림.
 - 등록하지 않은 등급은 기본 그림을 씁니다. 다시 빌드(`npm run build`)하면 반영됩니다.
 - 기본 그림 미리 보기: `node web/scripts/gen-icons.mjs --preview preview.png`
+- 지금 들어 있는 등급별 그림은 `web/scripts/gen-cards.mjs` 가 만든 것입니다. 고치려면 스크립트를 고치고 `node web/scripts/gen-cards.mjs --preview preview.png` 로 PNG와 `manifest.json` 을 다시 만듭니다.

@@ -1,4 +1,77 @@
 {
-  "_comment": "여기에 도트 그래픽카드 이미지를 넣으면 기본 도트 그림 대신 쓰입니다. 형식은 README의 '그래픽카드 애셋' 절을 보세요.",
-  "sprites": {}
+  "_comment": "web/scripts/gen-cards.mjs 가 만든 파일입니다. 그림을 고치려면 스크립트를 고치고 다시 실행하세요. 형식은 README의 \"카드 도트 이미지 넣기\" 절을 보세요.",
+  "sprites": {
+    "common": {
+      "src": "common.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 4
+    },
+    "common:burned": {
+      "src": "common_burned.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 1
+    },
+    "rare_g": {
+      "src": "rare_g.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 4
+    },
+    "rare_g:burned": {
+      "src": "rare_g_burned.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 1
+    },
+    "rare": {
+      "src": "rare.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 4
+    },
+    "rare:burned": {
+      "src": "rare_burned.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 1
+    },
+    "hero": {
+      "src": "hero.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 4
+    },
+    "hero:burned": {
+      "src": "hero_burned.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 1
+    },
+    "legend": {
+      "src": "legend.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 4
+    },
+    "legend:burned": {
+      "src": "legend_burned.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 1
+    },
+    "myth": {
+      "src": "myth.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 4
+    },
+    "myth:burned": {
+      "src": "myth_burned.png",
+      "frameW": 40,
+      "frameH": 24,
+      "frames": 1
+    }
+  }
 }
