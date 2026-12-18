@@ -153,7 +153,7 @@ export function createServer(app: App) {
       rs.setHeader('Content-Security-Policy', csp());
       rs.setHeader('Cache-Control', 'no-cache');
     } else if (rel.includes('/_app/immutable/')) rs.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    else if (rel.endsWith('service-worker.js')) rs.setHeader('Cache-Control', 'no-cache');
+    else if (rel.endsWith('service-worker.js') || rel.endsWith('/assets/cards/manifest.json')) rs.setHeader('Cache-Control', 'no-cache');
     else rs.setHeader('Cache-Control', 'public, max-age=3600');
     fs.createReadStream(file).pipe(rs);
   }
