@@ -1,12 +1,15 @@
-// 등급별 그래픽카드 도트 스프라이트를 PNG로 만든다 (web/static/assets/cards/).
-// 등급이 오를수록 세대가 올라가는 느낌. 등급마다 모양이 여러 개이고, 등급 안에서 레벨마다 번갈아 쓴다(VARIANTS).
+// 레벨별 그래픽카드 도트 스프라이트를 PNG로 만든다 (web/static/assets/cards/).
+// +0부터 +20까지 레벨마다 모양이 하나씩 있다(LEVELS). 낮은 레벨은 낡고 투박하게, 높은 레벨은 화려하게.
+// 좌표는 40×24 칸 기준(칸 중심이 정수)으로 쓰고, 실제 그림은 S배 해상도(80×48)로 찍는다.
 // 실행: node web/scripts/gen-cards.mjs [--preview 미리보기.png]
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const FW = 40;
-const FH = 24;
+const S = 2; // 해상도 배율 (board 등 일부 부품이 픽셀 행 번호를 쓰므로 2로 고정)
+const P = 1 / S; // 한 픽셀의 칸 단위 크기
+const FW = 40 * S;
+const FH = 24 * S;
 const FRAMES = 4;
 const out = path.resolve(import.meta.dirname, '../static/assets/cards');
 
@@ -40,6 +43,7 @@ const K = {
   gap: hex('#121317'),
   hub: hex('#9AA0AB'),
   hubHi: hex('#D5D9DF'),
+  white: hex('#FFFFFF'),
 };
 
 const GRADE = {
@@ -50,6 +54,13 @@ const GRADE = {
   legend: hex('#E8833A'),
   myth: hex('#C9A227'),
 };
+const gradeOf = (lv) => (lv <= 4 ? 'common' : lv <= 9 ? 'rare_g' : lv <= 14 ? 'rare' : lv <= 17 ? 'hero' : lv <= 19 ? 'legend' : 'myth');
+
+const hue = (h) => {
+  const k = (n) => (n + h * 6) % 6;
+  const f = (n) => 1 - Math.max(0, Math.min(k(n), 4 - k(n), 1));
+  return [Math.round(255 * f(5)), Math.round(255 * f(3)), Math.round(255 * f(1)), 255];
+};
 
 // ---------- 캔버스 ----------
 class Sheet {
@@ -59,167 +70,298 @@ class Sheet {
     this.data = new Uint8ClampedArray(this.w * FH * 4);
     this.f = 0;
   }
-  set(x, y, c) {
-    if (!c || x < 0 || y < 0 || x >= FW || y >= FH) return;
-    this.data.set(c, (y * this.w + this.f * FW + x) * 4);
+  set(px, py, c) {
+    if (!c || px < 0 || py < 0 || px >= FW || py >= FH) return;
+    this.data.set(c, (py * this.w + this.f * FW + px) * 4);
   }
-  get(x, y) {
-    const i = (y * this.w + this.f * FW + x) * 4;
+  get(px, py) {
+    if (px < 0 || py < 0 || px >= FW || py >= FH) return null;
+    const i = (py * this.w + this.f * FW + px) * 4;
     return this.data[i + 3] ? [...this.data.subarray(i, i + 4)] : null;
   }
-  rect(x0, y0, x1, y1, c) {
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) this.set(x, y, c);
-  }
-  each(x0, y0, x1, y1, fn) {
-    for (let y = y0; y <= y1; y++)
-      for (let x = x0; x <= x1; x++) {
-        const c = fn(x, y);
-        if (c) this.set(x, y, c);
-      }
-  }
+}
+const U = (px) => (px + 0.5) / S - 0.5; // 픽셀 → 칸 좌표
+/** 칸 x0..x1, y0..y1 (양 끝 칸 포함) 안의 픽셀마다 fn(u, v, px, py) */
+function paint(s, x0, y0, x1, y1, fn) {
+  const pyA = Math.max(0, Math.floor((y0 - 0.5) * S));
+  const pyB = Math.min(FH, Math.ceil((y1 + 1) * S));
+  const pxA = Math.max(0, Math.floor((x0 - 0.5) * S));
+  const pxB = Math.min(FW, Math.ceil((x1 + 1) * S));
+  for (let py = pyA; py < pyB; py++)
+    for (let px = pxA; px < pxB; px++) {
+      const u = U(px);
+      const v = U(py);
+      if (u < x0 - 0.5 || u >= x1 + 0.5 || v < y0 - 0.5 || v >= y1 + 0.5) continue;
+      const c = fn(u, v, px, py);
+      if (c) s.set(px, py, c);
+    }
+}
+const inR = (u, a, b) => u >= a - 0.5 && u < b + 0.5;
+const near = (u, a) => Math.abs(u - a) < 0.5;
+const rnd = Math.round;
+/** 둥근 점 */
+function dot(s, x, y, r, c, c2) {
+  paint(s, x - r - 1, y - r - 1, x + r + 1, y + r + 1, (u, v) => {
+    const d = Math.hypot(u - x, v - y);
+    if (d > r) return null;
+    return c2 && d < r * 0.45 ? c2 : c;
+  });
 }
 
 // ---------- 공통 부품 ----------
 function bracket(s) {
-  for (let y = 1; y <= 20; y++)
-    for (let x = 0; x <= 2; x++) {
-      let c = x === 0 ? K.metalLo : K.metal;
-      if ((y >= 4 && y <= 6) || (y >= 9 && y <= 11) || (y >= 14 && y <= 16)) c = x === 1 ? K.port : K.metalLo;
-      s.set(x, y, c);
-    }
-  s.rect(1, 21, 2, 22, K.metalLo);
+  paint(s, 0, 1, 2, 20, (u, v, px) => {
+    if (px === 0) return K.metalLo;
+    if (inR(v, 4, 6) || inR(v, 9, 11) || inR(v, 14, 16)) return px >= 2 && px <= 3 ? K.port : K.metalLo;
+    return px === 1 ? lit(K.metal, 0.3) : K.metal;
+  });
+  paint(s, 1, 21, 2, 22, () => K.metalLo);
 }
 
 function board(s, { backplate } = {}) {
-  for (let x = 3; x <= 39; x++)
-    for (let y = 18; y <= 19; y++) {
-      let c = y === 19 ? dim(K.pcb, 0.25) : K.pcb;
-      if ((x * 7 + y * 3) % 11 === 0) c = K.pcbHi;
-      if (x >= 33 && x <= 36 && y === 18) c = K.chip;
-      if (backplate && y === 18) c = backplate;
-      s.set(x, y, c);
-    }
-  for (let x = 8; x <= 31; x++) {
-    if (x === 15) continue;
-    if ((x - 8) % 2 === 1) s.set(x, 20, K.goldB);
-    else {
-      s.set(x, 20, K.goldA);
-      s.set(x, 21, K.goldB);
-    }
-  }
+  paint(s, 3, 18, 39, 19, (u, v, px, py) => {
+    if (backplate && py === 36) return backplate;
+    if (backplate && py === 37) return dim(backplate, 0.35);
+    if (inR(u, 33, 36) && v < 18.5) return K.chip;
+    if ((px * 7 + py * 3) % 13 === 0) return K.pcbHi;
+    return v > 18.5 ? dim(K.pcb, 0.25) : K.pcb;
+  });
+  paint(s, 8, 20, 31, 21, (u, v, px, py) => {
+    if (inR(u, 15, 15)) return null; // 홈
+    if (px % 2 === 1) return py === 40 ? K.goldB : null;
+    if (py === 40 || py === 43) return K.goldB;
+    return K.goldA;
+  });
 }
 
 function powerPlug(s, x0 = 31) {
-  for (let x = x0; x <= x0 + 4; x++) {
-    s.set(x, 1, K.outline);
-    s.set(x, 2, x % 2 ? K.chip : K.port);
-  }
+  paint(s, x0, 1, x0 + 4, 2, (u, v, px, py) => {
+    if (py === 2) return K.outline;
+    if (py === 3) return K.port;
+    return px % 2 ? K.chip : K.port;
+  });
 }
 
-/** 팬. ring: 테두리 색(없으면 생략), hub: 허브 색, accent: 허브 둘레 포인트 */
-function fan(s, cx, cy, r, { blades = 7, ring, ringLo, hub = K.hub, hubHi = K.hubHi, accent, bladeC = K.blade, bladeHi = K.bladeHi, bladeLo = K.bladeLo, gap = K.gap, sweep = 0.18, fill = 0.42, hubR, still = false } = {}) {
-  const gapAt = (a, d) => (typeof gap === 'function' ? gap(a, d) : gap);
+/** 팬 */
+function fan(s, cx, cy, r, o = {}) {
+  const { blades = 7, ring, ringLo, ringW = 0.9, hub = K.hub, hubHi = K.hubHi, accent, bladeC = K.blade, bladeHi = K.bladeHi, bladeLo = K.bladeLo, gap = K.gap, sweep = 0.18, fill = 0.42, hubR, still = false, spec = true } = o;
   const f = still ? 0 : s.f;
-  const x0 = Math.floor(cx - r - 1);
-  const x1 = Math.ceil(cx + r + 1);
-  const y0 = Math.floor(cy - r - 1);
-  const y1 = Math.ceil(cy + r + 1);
-  s.each(x0, y0, x1, y1, (x, y) => {
-    const dx = x - cx;
-    const dy = y - cy;
-    const d = Math.sqrt(dx * dx + dy * dy);
-    if (d > r + 0.2) return null;
-    if (ring && d > r - 0.9) return ringLo && d > r - 0.35 ? ringLo : ring;
+  const gapAt = (a, d) => (typeof gap === 'function' ? gap(a, d) : gap);
+  const hr = hubR ?? Math.max(1.1, r * 0.26);
+  paint(s, cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1, (u, v) => {
+    const dx = u - cx;
+    const dy = v - cy;
+    const d = Math.hypot(dx, dy);
+    if (d > r + 0.1) return null;
     const a = Math.atan2(dy, dx) / (Math.PI * 2) + 0.5;
-    if (d > r - 1.4) return gapAt(a, d);
-    const hr = hubR ?? Math.max(1.1, r * 0.26);
-    if (accent && d < hr + 0.75 && d >= hr) return accent;
-    if (d < hr) return d < hr * 0.55 ? hubHi : hub;
+    if (ring && d > r - ringW) return ringLo && d > r - P * 1.1 ? ringLo : d < r - ringW + P && dy < 0 ? lit(ring, 0.25) : ring;
+    if (d > r - ringW - 0.45) return gapAt(a, d);
+    if (accent && d < hr + 0.55 && d >= hr) return accent;
+    if (d < hr) {
+      if (spec && Math.hypot(dx + hr * 0.35, dy + hr * 0.35) < hr * 0.35) return lit(hubHi, 0.5); // 허브 광택
+      return d < hr * 0.6 ? hubHi : d > hr - P * 1.1 ? dim(hub, 0.3) : hub;
+    }
     const t = (((a * blades + d * sweep + f / FRAMES) % 1) + 1) % 1;
-    if (t < fill) return t < 0.12 ? bladeHi : bladeC;
-    if (t < fill + 0.08) return bladeLo;
+    if (t < fill) return t < 0.1 ? bladeHi : bladeC;
+    if (t < fill + 0.07) return bladeLo;
     return gapAt(a, d);
   });
 }
 
-/** 반짝임: 가운데 흰 점과 십자 (small이면 점 하나) */
-function sparkle(s, [x, y], small = false) {
-  const W = hex('#FFFFFF');
-  const Y = hex('#FFF3B0');
-  s.set(x, y, W);
-  if (small) return;
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) s.set(x + dx, y + dy, Y);
-}
-
-/** 낡은 카드: 색이 바래고 먼지와 긁힌 자국 (프레임과 상관없이 같은 자리) */
-function grime(s) {
-  const dust = hex('#A08F72');
-  for (let y = 1; y <= 19; y++)
-    for (let x = 3; x <= 39; x++) {
-      const c = s.get(x, y);
-      if (!c) continue;
-      const g = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
-      let o = mix(c, [g, g * 0.97, g * 0.9, 255], 0.35);
-      o = dim(o, 0.08);
-      const n = ((x * 2654435761) ^ (y * 40503)) >>> 0;
-      if (n % 11 === 0) o = mix(o, dust, 0.55); // 먼지
-      if (Math.abs(y - (5 + x * 0.35)) < 0.5 && x > 18 && x < 34) o = lit(o, 0.25); // 긁힌 자국
-      s.set(x, y, o);
-    }
-}
-
-const inShroud = (x, y) => x >= 3 && x <= 39 && y >= 3 && y <= 17;
-/** 덮개 바탕 (모서리 깎기) */
-function shroud(s, body, { cut = 1, edge = K.outline } = {}) {
-  s.each(3, 3, 39, 17, (x, y) => {
-    const ex = Math.min(x - 3, 39 - x);
-    const ey = Math.min(y - 3, 17 - y);
+/** 덮개 (모서리 깎기, 1픽셀 테두리, 위 밝은 선·아래 그림자) */
+function shroud(s, body, { cut = 1, edge = K.outline, bevel = true } = {}) {
+  paint(s, 3, 3, 39, 17, (u, v, px, py) => {
+    const ex = Math.min(u + 0.5 - 3, 39.5 - u);
+    const ey = Math.min(v + 0.5 - 3, 17.5 - v);
     if (ex + ey < cut) return null;
-    if (ex === 0 || ey === 0 || ex + ey === cut) return typeof edge === 'function' ? edge(x, y) : edge;
-    return typeof body === 'function' ? body(x, y) : body;
+    if (ex < P || ey < P || ex + ey < cut + P * 1.4) return typeof edge === 'function' ? edge(u, v, px, py) : edge;
+    const c = typeof body === 'function' ? body(u, v, px, py) : body;
+    if (!c || !bevel) return c;
+    if (ey < P * 2 && v < 10) return lit(c, 0.14);
+    if (ey < P * 2 && v > 10) return dim(c, 0.18);
+    return c;
   });
 }
 
-// ---------- 등급별 디자인 ----------
-const DESIGNS = {
-  // 블로워형 단일팬: 은색 각진 덮개, 왼쪽 검은 방열핀
-  silverBlower(s, G) {
-    powerPlug(s);
-    shroud(s, (x, y) => {
-      // 각진 은색 패널: 대각선 면 분할
-      const facet = (x + y) % 9 === 0 && x > 18;
-      if (x >= 5 && x <= 14 && y >= 5 && y <= 15) return x % 2 ? K.black : K.dark2; // 방열핀
-      if (y === 4) return K.silverHi;
-      if (y === 16) return K.silverLo;
-      if (facet) return K.silverLo;
-      return x < 17 || y < 7 || y > 13 ? K.silver : lit(K.silver, 0.15);
-    });
-    // 방열핀 위아래 테
-    for (let x = 5; x <= 14; x++) {
-      s.set(x, 4, K.silverLo);
-      s.set(x, 16, K.dark);
+/** 반짝임 (칸 좌표) */
+function sparkle(s, [x, y], small = false) {
+  const cx = rnd((x + 0.5) * S - 0.5);
+  const cy = rnd((y + 0.5) * S - 0.5);
+  s.set(cx, cy, K.white);
+  if (small) return;
+  const Y = hex('#FFF3B0');
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) s.set(cx + dx, cy + dy, Y);
+  for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) s.set(cx + dx, cy + dy, mix(Y, hex('#C9A227'), 0.4));
+}
+
+/** 낡은 카드: 색이 바래고 먼지·긁힘 (프레임과 상관없이 같은 자리) */
+function grime(s) {
+  const dust = hex('#A08F72');
+  for (let py = 2; py < 40; py++)
+    for (let px = 6; px < FW; px++) {
+      const c = s.get(px, py);
+      if (!c) continue;
+      const u = U(px);
+      const v = U(py);
+      const g = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+      let o = dim(mix(c, [g, g * 0.97, g * 0.9, 255], 0.38), 0.08);
+      const n = ((px * 2654435761) ^ (py * 40503)) >>> 0;
+      if (n % 17 === 0) o = mix(o, dust, 0.6); // 먼지
+      else if (n % 29 === 1) o = mix(o, dust, 0.3);
+      if (Math.abs(v - (5 + u * 0.35)) < P * 0.6 && u > 18 && u < 34) o = lit(o, 0.3); // 긁힘
+      if (Math.abs(v - (14 - u * 0.2)) < P * 0.6 && u > 6 && u < 14) o = lit(o, 0.25);
+      s.set(px, py, o);
     }
-    fan(s, 26.5, 10, 6.2, { ring: K.silverLo, ringLo: dim(K.silverLo, 0.3), accent: G, blades: 9, sweep: 0.12 });
-    // 나사 4개
-    for (const [x, y] of [[18, 5], [35, 5], [18, 15], [35, 15]]) s.set(x, y, K.silverLo);
+}
+
+/** 탄 카드: 회색으로 그을리고 가운데가 녹아 구멍 */
+function burn(s) {
+  for (let py = 0; py < FH; py++)
+    for (let px = 0; px < FW; px++) {
+      const c = s.get(px, py);
+      if (!c) continue;
+      const u = U(px);
+      const v = U(py);
+      const g = Math.round(c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11);
+      let val = Math.round(g * 0.75);
+      const d = Math.sqrt((u - 21) ** 2 * 0.55 + (v - 10) ** 2);
+      const n = ((px * 73856093) ^ (py * 19349663)) & 7;
+      if (d < 6 + (n % 3)) val = Math.round(val * 0.35);
+      else if (d < 10 && n < 3) val = Math.round(val * 0.5);
+      let col = [val, Math.round(val * 0.96), Math.round(val * 0.92), 255];
+      const inS = u >= 2.5 && u < 39.5 && v >= 2.5 && v < 17.5;
+      if (inS && d >= 2.4 && d < 3.4 && n < 4) col = hex(n < 2 ? '#E2571C' : '#7C2D12');
+      if (inS && d < 2.4) col = hex('#0A0A0B');
+      s.set(px, py, col);
+    }
+}
+
+const oct = (u, v, cx, k = 0.72) => {
+  const dx = Math.abs(u - cx);
+  const dy = Math.abs(v - 10);
+  return Math.max(dx, dy, (dx + dy) * k);
+};
+
+// ---------- 모양 ----------
+const DESIGNS = {
+  // DIY 갈색 3팬: 베이지 사각 틀, 케이블타이, 짝 안 맞는 고장 난 회색 팬
+  brownTriple(s, G) {
+    const beige = hex('#E6D2B0');
+    const beigeLo = hex('#BFA987');
+    const blade = hex('#8E5544');
+    powerPlug(s, 33);
+    shroud(s, (u, v) => {
+      const cell = u < 14.5 ? 9 : u < 26.5 ? 21 : 33;
+      const dx = Math.abs(u - cell);
+      const dy = Math.abs(v - 10);
+      if ((near(u, 15) || near(u, 27)) && v > 3.5 && v < 16.5) return K.black;
+      if (dx >= 4.3 && dy >= 5.3) return Math.hypot(dx - 5, dy - 6) < 0.6 ? K.black : K.outline; // 나사 구멍
+      if (v < 4.5) return beige;
+      return beigeLo;
+    }, { cut: 1, edge: hex('#8C7A5E') });
+    for (const cx of [9, 21]) fan(s, cx, 10, 5.6, { blades: 9, fill: 0.55, sweep: 0.3, hub: blade, hubHi: hex('#B06E5A'), accent: G, bladeC: blade, bladeHi: hex('#B06E5A'), bladeLo: hex('#6A3D31'), gap: hex('#3A3F45'), hubR: 1.8 });
+    fan(s, 33, 10.5, 5.3, { still: true, blades: 5, fill: 0.5, sweep: 0.1, hub: K.gun, hubHi: K.blade, bladeC: hex('#6B6F75'), bladeHi: hex('#80848A'), bladeLo: hex('#4D5055'), gap: hex('#2A2D31'), hubR: 1.4 });
+    // 케이블타이 (검은 띠 + 남은 꼬리)
+    for (const x of [14.75, 26.75]) {
+      paint(s, x - 0.5, 2, x + 0.5, 3.5, () => K.black);
+      paint(s, x - 0.5, 16.5, x + 0.5, 18, () => K.black);
+    }
+    paint(s, 15.2, 0.6, 15.4, 1.5, () => K.dark2);
+    paint(s, 27.2, 18.5, 27.4, 20, () => K.dark2);
+    board(s, { backplate: K.black });
+  },
+
+  // 갈색 2팬: 짙은 갈색 덮개, 베이지 팔각 링, 갈색 날개, 가운데 금속 V
+  brownTwin(s, G) {
+    const body = hex('#4A3A35');
+    const bodyHi = hex('#5C4943');
+    const beige = hex('#E6D2B0');
+    const beigeLo = hex('#BFA987');
+    const blade = hex('#8E5544');
+    powerPlug(s);
+    shroud(s, (u, v) => {
+      const o = Math.min(oct(u, v, 12, 0.74), oct(u, v, 30, 0.74));
+      if (o <= 7.6) return o > 6.7 ? (v < 10 ? beige : beigeLo) : hex('#2A2523');
+      const vv = Math.abs(u - 21) - (v - 4) * 0.55;
+      if (vv < 1.2 && vv > -1.4 && v <= 12.5) return v < 8 ? K.silverLo : K.gun;
+      if (u >= 36.5 && inR(v, 6, 14)) return K.silver;
+      return v < 10 ? bodyHi : body;
+    }, { cut: 2 });
+    for (const cx of [12, 30]) fan(s, cx, 10, 5.9, { blades: 7, fill: 0.55, sweep: 0.3, hub: blade, hubHi: K.silver, accent: G, bladeC: blade, bladeHi: hex('#B06E5A'), bladeLo: hex('#6A3D31'), gap: K.black, hubR: 1.6 });
     board(s);
   },
 
-  // 2팬: 검은 덮개, 왼쪽 팬을 감싸는 등급 색 스우시, 오른쪽 사선 포인트
+  // 초기 블로워: 짙은 초록 덮개, 오른쪽 끝이 둥글고 방사형 팬, 세로 통풍구, 아래 구리 띠
+  greenBlower(s, G) {
+    const g0 = hex('#1F3A22');
+    const g1 = hex('#2F5A2E');
+    const g2 = hex('#6FBF3A');
+    const cu = hex('#B8734A');
+    const cuHi = hex('#E3A47A');
+    powerPlug(s, 22);
+    paint(s, 3, 3, 39, 17, (u, v, px) => {
+      const ex = Math.min(u + 0.5 - 3, 39.5 - u);
+      const ey = Math.min(v + 0.5 - 3, 17.5 - v);
+      if (u > 32 && v < 10) {
+        const rr = Math.hypot(u - 32, v - 10);
+        if (rr > 7.6) return null;
+        if (rr > 7.6 - P * 1.2) return K.outline;
+      }
+      if (ex < P || ey < P) return K.outline;
+      if (v >= 14.5) return v < 15.5 ? cuHi : cu;
+      if (inR(u, 6, 13) && inR(v, 5, 12) && rnd(u) % 2 === 0) return near(v, 5) || near(v, 12) ? K.dark : px % 2 ? K.black : K.outline;
+      const sw = Math.abs(v - 6 - (u - 14) * 0.25);
+      if (u >= 13.5 && u <= 30.5 && sw < 1.2) return sw < 0.45 ? lit(g2, 0.2) : mix(g1, g2, 0.55);
+      return v < 9 ? g1 : g0;
+    });
+    fan(s, 32, 10, 5.4, { blades: 24, fill: 0.5, sweep: 0.05, ring: K.black, hub: K.dark2, hubHi: K.gun, accent: g2, bladeC: K.dark2, bladeHi: K.gun, bladeLo: K.black });
+    board(s);
+  },
+
+  // 블로워형 단일팬: 은색 각진 덮개, 왼쪽 검은 방열핀
+  silverBlower(s, G) {
+    powerPlug(s);
+    shroud(s, (u, v, px) => {
+      if (inR(u, 5, 14) && inR(v, 5, 15)) return px % 2 ? K.black : K.dark2;
+      if (inR(u, 5, 14) && near(v, 4)) return K.silverLo;
+      if (inR(u, 5, 14) && near(v, 16)) return K.dark;
+      if (near(v, 4)) return K.silverHi;
+      if (near(v, 16)) return K.silverLo;
+      if (u > 17.5 && ((u + v) % 9) < P * 1.2) return K.silverLo;
+      return u < 17 || v < 7 || v > 13 ? K.silver : lit(K.silver, 0.15);
+    });
+    fan(s, 26.5, 10, 6.2, { ring: K.silverLo, ringLo: dim(K.silverLo, 0.3), accent: G, blades: 9, sweep: 0.12 });
+    for (const [x, y] of [[18, 5], [35, 5], [18, 15], [35, 15]]) dot(s, x, y, 0.55, K.silverLo, K.gun);
+    board(s);
+  },
+
+  // 수수한 회색 3팬: 둥근 구멍 3개, 구리빛 방열판이 비치고, 하늘색 허브, 오른쪽 위 연기색 유리
+  eagle(s, G) {
+    const body = hex('#5A5E66');
+    const bodyLo = hex('#4A4E55');
+    powerPlug(s, 33);
+    shroud(s, (u, v) => {
+      if (u > 25 && v < 6.2 && v - 3 < (u - 25) * 0.45) return v < 4.5 ? hex('#7C838E') : hex('#2E3238'); // 연기색 유리
+      if ((Math.abs(u - 15.3) < P || Math.abs(u - 26.7) < P) && v > 4 && v < 16) return dim(body, 0.25);
+      return v < 10 ? body : bodyLo;
+    }, { cut: 2, edge: hex('#33363C') });
+    for (const cx of [9.6, 21, 32.4])
+      fan(s, cx, 10.6, 5.6, { blades: 13, fill: 0.45, sweep: 0.35, ring: hex('#3A3D43'), hub: hex('#C7D3DC'), hubHi: hex('#E6EDF2'), accent: hex('#6FA8D6'), bladeC: hex('#3C3F45'), bladeHi: hex('#55585F'), bladeLo: hex('#2A2C31'), gap: hex('#8A5A3C'), hubR: 1.7 });
+    board(s);
+  },
+
+  // 라임 2팬: 검은 덮개, 왼쪽 팬을 감싸는 등급 색 스우시, 오른쪽 사선 포인트
   swoosh(s, C) {
     const G = lit(C, 0.1);
     const GL = lit(C, 0.45);
     const GD = dim(C, 0.3);
     powerPlug(s);
-    shroud(s, (x, y) => {
-      const dx = x - 13.5;
-      const dy = y - 10;
-      const d = Math.sqrt(dx * dx + dy * dy);
-      if (d >= 6.2 && d < 8.2 && x < 22) return d < 7 ? GL : G; // 스우시
-      if (y === 4) return K.dark2;
-      // 오른쪽 사선 줄무늬
-      if (y >= 14 && y <= 16 && x >= 24 && x <= 37 && (x - y) % 3 === 0) return G;
-      if (y === 16) return K.black;
+    shroud(s, (u, v, px, py) => {
+      const d = Math.hypot(u - 13.5, v - 10);
+      if (d >= 6.2 && d < 8.2 && u < 22) return d < 6.6 ? lit(GL, 0.4) : d < 7.1 ? GL : G;
+      if (near(v, 4)) return K.dark2;
+      if (inR(v, 14, 16) && inR(u, 24, 37) && ((px - py) % 6 + 6) % 6 < 2) return G;
+      if (near(v, 16)) return K.black;
       return K.dark;
     }, { cut: 2 });
     fan(s, 13.5, 10, 6.2, { ring: GD, accent: G });
@@ -227,26 +369,35 @@ const DESIGNS = {
     board(s);
   },
 
+  // 반투명 검은 2팬: 양 끝 스모크 아크릴, 가운데 방열핀이 비침, 큰 평면 허브
+  smoked(s, G) {
+    const acryl = hex('#4A4F58');
+    const acrylHi = hex('#646A75');
+    powerPlug(s);
+    shroud(s, (u, v, px, py) => {
+      if ((u <= 7.5 || u >= 34.5) && inR(v, 5, 15)) return py % 3 === 0 ? acrylHi : acryl;
+      if (inR(u, 19, 23) && inR(v, 5, 15)) return px % 2 ? K.blade : K.dark;
+      if (near(v, 4)) return K.gun;
+      return v < 10 ? K.dark : K.black;
+    }, { cut: 2, edge: K.silverLo });
+    for (const cx of [12.5, 29.5]) fan(s, cx, 10, 6.2, { blades: 11, fill: 0.5, sweep: 0.3, ring: K.gun, hub: K.dark2, hubHi: K.gunHi, bladeC: hex('#484C55'), bladeHi: hex('#6E7480'), bladeLo: hex('#26282E'), gap: K.black, hubR: 2.0 });
+    board(s);
+  },
+
   // 은색 팔각 2팬: 팬마다 은색 팔각 틀, 가운데 위아래 검은 다이아몬드
   silverOct(s, G) {
     const GL = lit(G, 0.35);
     powerPlug(s);
-    const oct = (x, y, cx) => {
-      const dx = Math.abs(x - cx);
-      const dy = Math.abs(y - 10);
-      return Math.max(dx, dy, (dx + dy) * 0.72);
-    };
-    shroud(s, (x, y) => {
-      const o = Math.min(oct(x, y, 12.5), oct(x, y, 29.5));
+    shroud(s, (u, v, px, py) => {
+      const o = Math.min(oct(u, v, 12.5), oct(u, v, 29.5));
       if (o <= 8.3) {
-        // 팔각 틀: 윗면 밝게, 아랫면 어둡게
-        if (o > 7.4) return y < 10 ? K.silverHi : K.silverLo;
-        return y < 9 ? K.silver : lit(K.silverLo, 0.25);
+        if (o > 7.4) return v < 10 ? K.silverHi : K.silverLo;
+        const c = v < 9 ? K.silver : lit(K.silverLo, 0.25);
+        return py % 3 === 0 ? lit(c, 0.1) : c; // 헤어라인
       }
-      // 가운데 다이아몬드
-      const md = Math.abs(x - 21) + Math.abs(y - 10);
-      if (md >= 4 && md <= 6 && (y < 7 || y > 13)) return K.black;
-      return y < 10 ? K.dark2 : K.dark;
+      const md = Math.abs(u - 21) + Math.abs(v - 10);
+      if (md >= 4 && md <= 6 && (v < 7 || v > 13)) return md < 4.5 ? K.gun : K.black;
+      return v < 10 ? K.dark2 : K.dark;
     }, { cut: 2 });
     fan(s, 12.5, 10, 6.4, { accent: GL, hub: K.dark2, hubHi: K.gun, blades: 9 });
     fan(s, 29.5, 10, 6.4, { accent: GL, hub: K.dark2, hubHi: K.gun, blades: 9 });
@@ -257,151 +408,102 @@ const DESIGNS = {
   rgbTwin(s, G) {
     const rgb = [hex('#B46CFF'), hex('#FF5FA8'), hex('#FF9A3C'), hex('#5FA8FF')];
     powerPlug(s);
-    const oct = (x, y, cx) => {
-      const dx = Math.abs(x - cx);
-      const dy = Math.abs(y - 10);
-      return Math.max(dx, dy, (dx + dy) * 0.74);
-    };
-    shroud(s, (x, y) => {
-      const o = Math.min(oct(x, y, 12), oct(x, y, 30));
-      if (o <= 8.2) return o > 7.3 ? (y < 10 ? lit(K.gunHi, 0.25) : K.gunHi) : K.gun;
-      // 가운데 RGB 사선 줄 (위·아래)
-      if (x >= 19 && x <= 23 && (y <= 6 || y >= 14)) {
-        const k = (x - y + 40) % 3;
-        if (k !== 2) return rgb[(s.f + (y > 10 ? 2 : 0) + (x - 19 > 2 ? 1 : 0)) % 4];
+    shroud(s, (u, v, px, py) => {
+      const o = Math.min(oct(u, v, 12, 0.74), oct(u, v, 30, 0.74));
+      if (o <= 8.2) return o > 7.3 ? (v < 10 ? lit(K.gunHi, 0.25) : K.gunHi) : K.gun;
+      if (inR(u, 19, 23) && (v <= 6.5 || v >= 13.5)) {
+        if ((((px - py) % 4) + 4) % 4 < 2) return rgb[(s.f + (v > 10 ? 2 : 0) + (u > 21 ? 1 : 0)) % 4];
         return K.black;
       }
-      if (y === 4) return K.gun;
-      return y < 10 ? K.dark2 : K.dark;
+      if (near(v, 4)) return K.gun;
+      return v < 10 ? K.dark2 : K.dark;
     }, { cut: 3 });
-    fan(s, 12, 10, 6.3, { ring: K.black, hub: K.silver, hubHi: K.silverHi, accent: dim(G, 0.1), blades: 7, sweep: 0.25 });
-    fan(s, 30, 10, 6.3, { ring: K.black, hub: K.silver, hubHi: K.silverHi, accent: dim(G, 0.1), blades: 7, sweep: 0.25 });
+    for (const cx of [12, 30]) fan(s, cx, 10, 6.3, { ring: K.black, hub: K.silver, hubHi: K.silverHi, accent: dim(G, 0.1), blades: 7, sweep: 0.25 });
     board(s, { backplate: K.dark2 });
+  },
+
+  // 블로워 + RGB 줄무늬: 왼쪽 검은 판에 사선 RGB 줄, 오른쪽 은회색 판에 방사형 팬
+  stripeBlower(s, G) {
+    const stripes = [hex('#FF9A3C'), hex('#FF5FA8'), hex('#B46CFF'), hex('#5FA8FF'), hex('#3CE0E0')];
+    powerPlug(s);
+    shroud(s, (u, v, px, py) => {
+      const diag = u + (v - 10) * 0.9;
+      if (diag < 21) {
+        const inside = u >= 4.5 && inR(v, 5, 15);
+        if (inside && (px + py) % 4 === 0) {
+          const k = Math.floor(((u - 5) / 16) * stripes.length + s.f * 0.5) % stripes.length;
+          return stripes[(k + 5) % stripes.length];
+        }
+        if (inside && (px + py) % 4 === 1) return K.dark;
+        return K.black;
+      }
+      if (diag < 22.2) return K.silverHi;
+      if (v <= 5.5 || v >= 14.5) return K.silverLo;
+      return v < 10 ? K.gunHi : K.gun;
+    }, { cut: 2 });
+    fan(s, 30.5, 10, 5.6, { blades: 24, fill: 0.5, sweep: 0.05, ring: K.black, hub: K.black, hubHi: K.dark, accent: K.silverHi, bladeC: K.dark2, bladeHi: K.gun, bladeLo: K.black, hubR: 2.2, spec: false });
+    board(s);
+  },
+
+  // 각진 검은 블로워 + 방열핀 창: 다면체 덮개, 왼쪽 창 안에 은색 가로 방열핀, 크롬 허브 블로워
+  titan(s, G) {
+    powerPlug(s, 20);
+    shroud(s, (u, v, px, py) => {
+      if (u >= 5 && u <= 22 && v >= 5.5 && v <= 14.5) {
+        if (u < 5 + P || u > 22 - P || v < 5.5 + P || v > 14.5 - P) return K.silverLo; // 창 테
+        return py % 2 ? K.silver : dim(K.silverLo, 0.2); // 가로 방열핀
+      }
+      const w = u * 0.55 + v;
+      if (w % 4 < P * 0.9) return K.gun; // 면 경계
+      return Math.floor(w / 4) % 2 ? hex('#24262C') : hex('#1A1B1F');
+    }, { cut: 2, edge: K.black });
+    fan(s, 31, 10, 5.8, { blades: 26, fill: 0.5, sweep: 0.04, ring: K.silverLo, ringW: 0.6, hub: K.silver, hubHi: K.silverHi, bladeC: K.dark2, bladeHi: K.gun, bladeLo: K.black, hubR: 2.7, accent: G });
+    board(s, { backplate: K.black });
+  },
+
+  // 워크스테이션 블로워: 무광 검정, 위쪽 금색 주름 방열핀이 물결치며 팬으로 이어짐, 금 테 팬
+  workstation(s, G) {
+    const gA = hex('#D9C08A');
+    const gB = hex('#A89262');
+    const gC = hex('#7E6B45');
+    powerPlug(s, 20);
+    shroud(s, (u, v, px) => {
+      const yc = u < 20 ? 5 : 5 + (u - 20) * 0.45;
+      if (inR(u, 4, 27) && Math.abs(v - yc) <= 1.1) return [gA, gB, gC][px % 3];
+      if (u >= 36.5 && u < 37.5 && near(v, 15)) return G; // 상태 LED
+      return v < 10 ? hex('#1E1F23') : hex('#141518');
+    }, { cut: 1, edge: hex('#0A0A0C') });
+    fan(s, 31.5, 10.5, 5.6, { blades: 26, fill: 0.5, sweep: 0.04, ring: gB, ringW: 0.6, ringLo: dim(gB, 0.3), hub: K.gun, hubHi: K.gunHi, bladeC: K.dark2, bladeHi: K.gun, bladeLo: K.black, hubR: 2.6 });
+    board(s, { backplate: K.black });
   },
 
   // 3팬 플래그십: 길고 두꺼운 덮개, 윗면 등급 색 라이트바
   triple(s, G) {
     const GL = lit(G, 0.4);
     powerPlug(s, 33);
-    shroud(s, (x, y) => {
-      if (y === 4) return x >= 8 && x <= 34 ? ((x + s.f * 2) % 8 < 4 ? GL : G) : K.gunHi; // 라이트바
-      if (y === 16) return K.black;
-      // 팬 사이 V자 홈
-      for (const mx of [15.5, 26.5]) if (Math.abs(Math.abs(x - mx) - (y - 5) * 0.12) < 0.5 && y >= 6 && y <= 15) return K.black;
-      return y < 10 ? K.gun : K.dark2;
+    shroud(s, (u, v) => {
+      if (near(v, 4)) return inR(u, 8, 34) ? (((u + s.f * 2) % 8) < 4 ? GL : G) : K.gunHi;
+      if (near(v, 16)) return K.black;
+      for (const mx of [15.5, 26.5]) if (Math.abs(Math.abs(u - mx) - (v - 5) * 0.12) < 0.35 && v >= 5.5 && v <= 15.5) return K.black;
+      return v < 10 ? K.gun : K.dark2;
     }, { cut: 2 });
     for (const cx of [9.6, 21, 32.4]) fan(s, cx, 10.5, 5.5, { ring: K.black, hub: K.silverLo, hubHi: K.silverHi, blades: 7, sweep: 0.3 });
     board(s, { backplate: K.gun });
   },
 
-  // X자 프레임: 건메탈 덮개, 금색 X 프레임과 큰 평면 허브, 끝에 빛나는 띠
-  xFrame(s) {
-    const A = hex('#C9A227');
-    const B = hex('#F2D16B');
-    const gold = (x) => mix(A, B, x / (FW - 1));
-    powerPlug(s);
-    // 팬 구멍: 바깥쪽은 둥근 사각, 가운데 쪽은 뾰족하게 모여 X를 만든다
-    const hole = (x, y, cx, dir) => {
-      const dx = x - cx;
-      const dy = y - 10;
-      const inward = dx * dir; // 가운데 방향이 양수
-      return Math.max(Math.abs(dx) / 8, Math.abs(dy) / 6.2, (inward + Math.abs(dy) * 0.95) / 9.3);
-    };
-    shroud(s, (x, y) => {
-      const h = Math.min(hole(x, y, 11.5, 1), hole(x, y, 30.5, -1));
-      if (h <= 1) return K.black;
-      if (h <= 1.14) return y < 10 ? lit(gold(x), 0.25) : gold(x);
-      if (x >= 37 && y >= 6 && y <= 14) return (y + s.f) % 4 === 0 ? lit(B, 0.6) : B; // 끝 빛 띠
-      return y < 10 ? K.gunHi : K.gun;
-    }, { cut: 3, edge: dim(A, 0.55) });
-    for (const cx of [11.5, 30.5]) fan(s, cx, 10, 5.8, { hub: K.gun, hubHi: K.gunHi, accent: dim(A, 0.2), blades: 7, sweep: 0.35, bladeC: hex('#555A64') });
-    // 금 테두리를 따라 지나가는 광택
-    for (let y = 3; y <= 17; y++)
-      for (let x = 3; x <= 39; x++) {
-        const c = s.get(x, y);
-        if (!c || c[0] < 150 || c[2] > 140) continue; // 금색 픽셀만
-        const band = (((x + y * 0.6 - s.f * 10) % 40) + 40) % 40;
-        if (band < 2.5) s.set(x, y, lit(c, band < 1.2 ? 0.75 : 0.45));
-      }
-    sparkle(s, [[5, 4], [35, 15], [21, 3], [27, 16]][s.f]);
-    sparkle(s, [[30, 2], [3, 17], [14, 16], [38, 5]][s.f], true);
-    board(s, { backplate: dim(A, 0.4) });
-  },
-
-  // 초기 블로워: 짙은 초록 덮개, 오른쪽 끝이 둥글고 거기에 방사형 팬, 왼쪽에 세로 통풍구, 아래 구리 띠
-  greenBlower(s, G) {
-    const g0 = hex('#1F3A22');
-    const g1 = hex('#2F5A2E');
-    const g2 = hex('#6FBF3A');
-    const cu = hex('#B8734A');
-    const cuHi = hex('#E3A47A');
-    powerPlug(s, 22);
-    s.each(3, 3, 39, 17, (x, y) => {
-      // 오른쪽 위 모서리를 크게 둥글린다
-      const rx = x - 32;
-      const ry = y - 10;
-      if (x > 32 && y < 10 && rx * rx + ry * ry > 7.6 * 7.6) return null;
-      if (x > 32 && y < 10 && rx * rx + ry * ry > 6.9 * 6.9) return K.outline;
-      if (x === 3 || y === 3 || x === 39 || y === 17) return K.outline;
-      if (y >= 15) return y === 15 ? cuHi : cu; // 구리 방열판
-      // 세로 통풍구 4줄
-      if (x >= 6 && x <= 13 && y >= 5 && y <= 12 && x % 2 === 0) return y === 5 || y === 12 ? K.dark : K.black;
-      // 흐르는 초록 하이라이트
-      const sw = Math.abs(y - 6 - (x - 14) * 0.25);
-      if (x >= 14 && x <= 30 && sw < 1.2) return sw < 0.5 ? g2 : mix(g1, g2, 0.5);
-      return y < 9 ? g1 : g0;
-    });
-    fan(s, 32, 10, 5.4, { blades: 18, fill: 0.5, sweep: 0.05, ring: K.black, hub: K.dark2, hubHi: K.gun, accent: G, bladeC: K.dark2, bladeHi: K.gun, bladeLo: K.black });
-    board(s);
-  },
-
-  // 갈색 저소음 2팬: 짙은 갈색 덮개, 베이지 팔각 링, 갈색 날개, 가운데 금속 V
-  brownTwin(s, G) {
-    const body = hex('#4A3A35');
-    const bodyHi = hex('#5C4943');
-    const beige = hex('#E6D2B0');
-    const beigeLo = hex('#BFA987');
-    const blade = hex('#8E5544');
-    const bladeHi = hex('#B06E5A');
-    const bladeLo = hex('#6A3D31');
-    powerPlug(s);
-    const oct = (x, y, cx) => {
-      const dx = Math.abs(x - cx);
-      const dy = Math.abs(y - 10);
-      return Math.max(dx, dy, (dx + dy) * 0.74);
-    };
-    shroud(s, (x, y) => {
-      const o = Math.min(oct(x, y, 12), oct(x, y, 30));
-      if (o <= 7.6) return o > 6.7 ? (y < 10 ? beige : beigeLo) : hex('#2A2523');
-      // 가운데 V자 금속
-      const v = Math.abs(x - 21) - (y - 4) * 0.55;
-      if (v < 1.2 && v > -1.4 && y <= 12) return y < 8 ? K.silverLo : K.gun;
-      if (x >= 37 && y >= 6 && y <= 14) return K.silver; // 오른쪽 금속판
-      return y < 10 ? bodyHi : body;
-    }, { cut: 2 });
-    for (const cx of [12, 30]) fan(s, cx, 10, 5.9, { blades: 7, fill: 0.55, sweep: 0.3, hub: blade, hubHi: K.silver, accent: G, bladeC: blade, bladeHi, bladeLo, gap: K.black, hubR: 1.6 });
-    board(s);
-  },
-
-  // 블로워 + RGB 줄무늬: 왼쪽 검은 판에 사선 RGB 줄(프레임마다 흐름), 오른쪽 은회색 판에 방사형 팬
-  stripeBlower(s, G) {
-    const stripes = [hex('#FF9A3C'), hex('#FF5FA8'), hex('#B46CFF'), hex('#5FA8FF'), hex('#3CE0E0')];
-    powerPlug(s);
-    shroud(s, (x, y) => {
-      const diag = x + (y - 10) * 0.9; // 사선 경계
-      if (diag < 21) {
-        if ((x + y) % 3 === 0 && x >= 5 && y >= 5 && y <= 15) {
-          const k = Math.floor(((x - 5) / 16) * stripes.length + s.f * 0.5 + 0.0001) % stripes.length;
-          return stripes[(k + 5) % stripes.length];
-        }
-        return K.black;
-      }
-      if (diag < 22.2) return K.silverHi;
-      if (y <= 5 || y >= 15) return K.silverLo;
-      return y < 10 ? K.gunHi : K.gun;
-    }, { cut: 2 });
-    fan(s, 30.5, 10, 5.6, { blades: 18, fill: 0.5, sweep: 0.05, ring: K.black, hub: K.black, hubHi: K.dark, accent: K.silverHi, bladeC: K.dark2, bladeHi: K.gun, bladeLo: K.black, hubR: 2.2 });
-    board(s);
+  // 각진 3팬 + RGB: 건메탈 패널, 위쪽과 팬 사이 사선 RGB 막대가 흐른다
+  trioRgb(s, G) {
+    const rgb = [hex('#FF5FA8'), hex('#FFB13C'), hex('#FFE66B'), hex('#B46CFF')];
+    powerPlug(s, 33);
+    shroud(s, (u, v, px, py) => {
+      if (near(v, 4) && inR(u, 6, 18)) return rgb[(Math.floor((u - 6) / 3) + s.f) % 4];
+      for (const [x0, y0] of [[25, 4], [24, 14]])
+        if (inR(v, y0, y0 + 2) && inR(u, x0, x0 + 5) && (((px + py) % 4) + 4) % 4 < 2) return rgb[(Math.floor((u - x0) / 2) + s.f + y0) % 4];
+      if (Math.abs(u - 3 - (v - 3) * 0.6) < P * 0.7) return K.gunHi;
+      return v < 10 ? K.gun : K.dark2;
+    }, { cut: 3 });
+    for (const cx of [9.6, 21, 32.4]) fan(s, cx, 10.5, 5.5, { blades: 7, fill: 0.5, sweep: 0.3, ring: K.black, hub: K.silver, hubHi: K.silverHi, hubR: 1.4, bladeC: K.dark2, bladeHi: K.gunHi, bladeLo: K.black });
+    board(s, { backplate: K.dark2 });
   },
 
   // 흰색 RGB 3팬: 흰 덮개, 흰 날개 사이로 무지개빛, 윗면 무지개 띠
@@ -409,110 +511,37 @@ const DESIGNS = {
     const W = hex('#F1F2F4');
     const W2 = hex('#D9DCE1');
     const W3 = hex('#B9BEC6');
-    const hue = (h) => {
-      const k = (n) => (n + h * 6) % 6;
-      const f = (n) => 1 - Math.max(0, Math.min(k(n), 4 - k(n), 1));
-      return [Math.round(255 * f(5)), Math.round(255 * f(3)), Math.round(255 * f(1)), 255];
-    };
     powerPlug(s, 33);
-    shroud(s, (x, y) => {
-      if (y === 4 && x >= 7 && x <= 35) return hue(((x - 7) / 29 + s.f / 4) % 1);
-      if ((x - y + 40) % 7 === 0 && y > 5) return W2; // 사선 무늬
-      return y < 10 ? W : lit(W2, 0.3);
+    shroud(s, (u, v, px, py) => {
+      if (near(v, 4) && inR(u, 7, 35)) return hue(((u - 7) / 29 + s.f / 4) % 1);
+      if ((((px - py) % 10) + 10) % 10 === 0 && v > 5) return W2;
+      return v < 10 ? W : lit(W2, 0.3);
     }, { cut: 2, edge: W3 });
     [9.6, 21, 32.4].forEach((cx, i) =>
-      fan(s, cx, 10.6, 5.5, {
-        blades: 9, fill: 0.5, sweep: 0.35, ring: W3, hub: W2, hubHi: W, bladeC: W, bladeHi: hex('#FFFFFF'), bladeLo: W3,
-        gap: (a) => lit(hue((a + i / 3 + s.f / 8) % 1), 0.2),
-      }),
+      fan(s, cx, 10.6, 5.5, { blades: 9, fill: 0.5, sweep: 0.35, ring: W3, hub: W2, hubHi: W, bladeC: W, bladeHi: K.white, bladeLo: W3, gap: (a) => lit(hue((a + i / 3 + s.f / 8) % 1), 0.2) }),
     );
     board(s, { backplate: W3 });
   },
 
-  // 갈색 3팬: 베이지 사각 틀 3개, 갈색 날개, 검은 기판이 살짝 보임
-  brownTriple(s, G) {
-    const beige = hex('#E6D2B0');
-    const beigeLo = hex('#BFA987');
-    const blade = hex('#8E5544');
+  // 화이트 3팬: 흰 덮개를 은색 알약 모양 테가 감싸고, 테 안 은색 빗살, 위로 분홍 조명이 비침
+  aeroWhite(s, G) {
+    const W = hex('#F4F3EF');
+    const W2 = hex('#E2E0D9');
+    const Sv = hex('#C9C4B5');
+    const SvHi = hex('#EDE8DC');
+    const pink = hex('#F3C6F0');
     powerPlug(s, 33);
-    shroud(s, (x, y) => {
-      const cell = x < 15 ? 9 : x < 27 ? 21 : 33;
-      const dx = Math.abs(x - cell);
-      const dy = Math.abs(y - 10);
-      if ((x === 15 || x === 27) && y > 3 && y < 17) return K.black; // 틀 사이 틈
-      if (dx >= 4 && dy >= 5) return K.outline; // 모서리 나사 구멍
-      if (y === 4) return beige;
-      return beigeLo;
-    }, { cut: 1, edge: hex('#8C7A5E') });
-    for (const cx of [9, 21]) fan(s, cx, 10, 5.6, { blades: 9, fill: 0.55, sweep: 0.3, hub: blade, hubHi: hex('#B06E5A'), accent: G, bladeC: blade, bladeHi: hex('#B06E5A'), bladeLo: hex('#6A3D31'), gap: hex('#3A3F45'), hubR: 1.8 });
-    // 세 번째 팬: 짝이 안 맞는 회색 팬, 고장나서 안 돈다
-    fan(s, 33, 10.5, 5.3, { still: true, blades: 5, fill: 0.5, sweep: 0.1, hub: K.gun, hubHi: K.blade, bladeC: hex('#6B6F75'), bladeHi: hex('#80848A'), bladeLo: hex('#4D5055'), gap: hex('#2A2D31'), hubR: 1.4 });
-    // 케이블타이로 묶은 자국
-    for (const x of [14, 15, 26, 27]) for (const y of [2, 3, 17, 18]) s.set(x, y, K.black);
-    s.set(15, 1, K.black);
-    s.set(27, 19, K.black);
-    board(s, { backplate: K.black });
-  },
-
-  // 반투명 검은 2팬: 양 끝 스모크 아크릴, 가운데 방열핀이 비쳐 보임, 큰 평면 허브
-  smoked(s, G) {
-    const acryl = hex('#4A4F58');
-    const acrylHi = hex('#646A75');
-    powerPlug(s);
-    shroud(s, (x, y) => {
-      if ((x <= 7 || x >= 35) && y >= 5 && y <= 15) return y % 2 ? acryl : acrylHi; // 아크릴
-      if (x >= 19 && x <= 23 && y >= 5 && y <= 15) return x % 2 ? K.blade : K.dark; // 방열핀
-      if (y === 4) return K.gun;
-      return y < 10 ? K.dark : K.black;
-    }, { cut: 2, edge: K.silverLo });
-    for (const cx of [12.5, 29.5]) fan(s, cx, 10, 6.2, { blades: 11, fill: 0.5, sweep: 0.3, ring: K.gun, hub: K.dark2, hubHi: K.gunHi, bladeC: hex('#484C55'), bladeHi: hex('#6E7480'), bladeLo: hex('#26282E'), gap: K.black, hubR: 2.0 });
-    board(s);
-  },
-
-  // 워크스테이션 블로워: 무광 검정, 위쪽 금색 주름 방열핀이 물결치며 팬으로 이어짐, 금 테 팬
-  workstation(s, G) {
-    const gA = hex('#D9C08A');
-    const gB = hex('#A89262');
-    powerPlug(s, 20);
-    shroud(s, (x, y) => {
-      const yc = x < 20 ? 5 : 5 + (x - 20) * 0.45; // 물결
-      if (x >= 4 && x <= 27 && Math.abs(y - yc) <= 1.1) return x % 2 ? gA : gB;
-      if (x >= 36 && y === 15) return G; // 상태 LED
-      return y < 10 ? hex('#1E1F23') : hex('#141518');
-    }, { cut: 1, edge: hex('#0A0A0C') });
-    fan(s, 31.5, 10.5, 5.6, { blades: 22, fill: 0.5, sweep: 0.04, ring: gB, ringLo: dim(gB, 0.3), hub: K.gun, hubHi: K.gunHi, bladeC: K.dark2, bladeHi: K.gun, bladeLo: K.black, hubR: 2.6 });
-    board(s, { backplate: K.black });
-  },
-
-  // 각진 3팬 + RGB: 건메탈 패널, 위쪽과 팬 사이에 사선 RGB 막대가 흐른다
-  trioRgb(s, G) {
-    const rgb = [hex('#FF5FA8'), hex('#FFB13C'), hex('#FFE66B'), hex('#B46CFF')];
-    powerPlug(s, 33);
-    shroud(s, (x, y) => {
-      if (y === 4 && x >= 6 && x <= 18) return rgb[(Math.floor((x - 6) / 3) + s.f) % 4];
-      for (const [x0, y0] of [[25, 4], [24, 14]])
-        if (y >= y0 && y <= y0 + 2 && x >= x0 && x <= x0 + 5 && (x - x0 + (y - y0)) % 2 === 0) return rgb[(Math.floor((x - x0) / 2) + s.f + y0) % 4];
-      if (Math.abs(x - 3 - (y - 3) * 0.6) < 0.5) return K.gunHi; // 사선 패널선
-      return y < 10 ? K.gun : K.dark2;
-    }, { cut: 3 });
-    for (const cx of [9.6, 21, 32.4]) fan(s, cx, 10.5, 5.5, { blades: 7, fill: 0.5, sweep: 0.3, ring: K.black, hub: K.silver, hubHi: K.silverHi, hubR: 1.3, bladeC: K.dark2, bladeHi: K.gunHi, bladeLo: K.black });
-    board(s, { backplate: K.dark2 });
-  },
-
-  // 네온 그라데이션 3팬: 보라→분홍→주황 덮개에 홀로그램 무늬, 네온 테두리가 반짝이며 돈다
-  neon(s, G) {
-    const P = hex('#5B3BE0');
-    const M = hex('#E0409A');
-    const O = hex('#FF9A3C');
-    const grad = (x) => { const t = x / 39; return t < 0.6 ? mix(P, M, t / 0.6) : mix(M, O, (t - 0.6) / 0.4); };
-    powerPlug(s, 33);
-    shroud(s, (x, y) => {
-      const base = dim(grad(x), 0.42);
-      if (((x * 3 + y * 5 + s.f * 3) % 9) === 0) return lit(base, 0.35); // 홀로그램 무늬
-      return y < 10 ? lit(base, 0.08) : base;
-    }, { cut: 3, edge: (x, y) => ((((x + y - s.f * 10) % 40) + 40) % 40 < 3 ? hex('#FFFFFF') : lit(grad(x), 0.25)) });
-    for (const cx of [9.6, 21, 32.4]) fan(s, cx, 10.5, 5.6, { blades: 7, fill: 0.5, sweep: 0.3, ring: lit(grad(cx), 0.2), hub: lit(grad(cx), 0.5), hubHi: hex('#FFFFFF'), hubR: 1.3, bladeC: K.dark2, bladeHi: K.gunHi, bladeLo: K.black });
-    board(s, { backplate: dim(P, 0.4) });
+    shroud(s, (u, v, px, py) => {
+      const qx = Math.max(Math.abs(u - 21) - 11.5, 0);
+      const pd = Math.hypot(qx, v - 10.5);
+      if (pd > 6.1 && pd < 6.9) return v < 10 ? SvHi : Sv; // 알약 테
+      if (pd <= 6.1) return (((px - py) % 3) + 3) % 3 === 0 ? Sv : W2; // 빗살
+      if (v < 5) return mix(W, pink, 0.35); // 분홍 조명
+      return v < 10 ? W : W2;
+    }, { cut: 3, edge: Sv });
+    for (const cx of [9.6, 21, 32.4]) fan(s, cx, 10.5, 5.5, { blades: 9, fill: 0.55, sweep: 0.35, hub: Sv, hubHi: SvHi, hubR: 1.8, bladeC: W, bladeHi: K.white, bladeLo: hex('#C8C6C0'), gap: hex('#7D7F86') });
+    for (const [x, y] of [[36.2, 4.3], [37.2, 4.3], [36.7, 5.2]]) dot(s, x, y, 0.3, Sv);
+    board(s, { backplate: W2 });
   },
 
   // 곰돌이: 흰 덮개, 곰 귀 달린 큰 흰 팬, 파란 곰 얼굴 허브, 오른쪽 파스텔 홀로그램 판에 작은 곰들
@@ -524,79 +553,139 @@ const DESIGNS = {
     const blueLo = hex('#3F5F9E');
     const holo = [hex('#F5B8E0'), hex('#D9B8F5'), hex('#B8C8F5'), hex('#A8DDF2')];
     powerPlug(s, 33);
-    shroud(s, (x, y) => {
+    const bears = [[28.6, 11.4], [32.8, 11.4], [28.6, 14.6], [32.8, 14.6]];
+    shroud(s, (u, v, px, py) => {
       for (const ex of [7, 23]) {
-        const d = Math.hypot(x - ex, y - 5.5);
-        if (d < 2.4) return d > 1.4 ? ear : W2; // 곰 귀
+        const d = Math.hypot(u - ex, v - 5.5);
+        if (d < 2.4) return d > 1.6 ? ear : W2; // 곰 귀
       }
-      if (x >= 26 && x <= 36 && y >= 9 && y <= 15) {
-        if (x === 26 || y === 9) return hex('#E3B8F0');
-        const c = holo[Math.floor((x + y) / 3 + s.f) % 4];
-        // 작은 곰 얼굴 (3×2 얼굴 + 귀 2개)
-        for (const [bx, by] of [[29, 11], [33, 11], [29, 14], [33, 14]]) {
-          const inHead = Math.abs(x - bx) <= 1 && (y === by || y === by + 1 - 0);
-          const inEar = y === by - 1 && Math.abs(x - bx) === 1;
-          if (inHead || inEar) return dim(c, 0.18);
+      if (inR(u, 26, 36) && inR(v, 9, 15)) {
+        if (u < 25.5 + P * 1.5 || v < 8.5 + P * 1.5) return hex('#E3B8F0');
+        const c = holo[(((Math.floor((u + v) / 3) + s.f) % 4) + 4) % 4];
+        for (const [bx, by] of bears) {
+          const head = Math.hypot(u - bx, (v - by) * 1.2) < 1.3;
+          const ears = Math.hypot(Math.abs(u - bx) - 1.05, v - (by - 1.15)) < 0.5;
+          if (head || ears) {
+            if (head && Math.abs(v - by) < P * 0.6 && Math.abs(Math.abs(u - bx) - 0.5) < P * 0.6) return dim(c, 0.5); // 눈
+            return dim(c, 0.2);
+          }
         }
-        return lit(c, 0.25);
+        return lit(c, 0.3);
       }
-      if (x >= 38 && y >= 5 && y <= 15) return y % 2 ? K.silverLo : W2; // 통풍 그릴
-      if (y === 4 && x >= 26 && x <= 34 && x % 4 === 2) return K.silverLo; // 위쪽 구멍
-      return y < 10 ? W : lit(W2, 0.4);
+      if (u >= 37.5 && inR(v, 5, 15)) return py % 2 ? K.silverLo : W2; // 통풍 그릴
+      if (near(v, 4) && inR(u, 26, 34) && Math.abs((u % 4) - 2) < 0.6) return K.silverLo;
+      return v < 10 ? W : lit(W2, 0.4);
     }, { cut: 2, edge: hex('#9FB3D9') });
-    fan(s, 15, 10.3, 6.3, { blades: 7, fill: 0.55, sweep: 0.3, ring: W2, hub: blue, hubHi: blue, bladeC: W, bladeHi: hex('#FFFFFF'), bladeLo: W2, gap: hex('#9AA3AE'), hubR: 2.2 });
-    // 허브 곰 얼굴: 귀와 눈
-    s.set(13, 8, blueLo);
-    s.set(17, 8, blueLo);
-    s.set(14, 10, W);
-    s.set(16, 10, W);
+    fan(s, 15, 10.3, 6.3, { blades: 7, fill: 0.55, sweep: 0.3, ring: W2, hub: blue, hubHi: blue, bladeC: W, bladeHi: K.white, bladeLo: W2, gap: hex('#9AA3AE'), hubR: 2.3, spec: false });
+    // 허브 곰 얼굴: 귀, 눈, 입
+    dot(s, 13.6, 8.3, 0.55, blueLo);
+    dot(s, 16.4, 8.3, 0.55, blueLo);
+    dot(s, 14.3, 10.1, 0.3, W);
+    dot(s, 15.7, 10.1, 0.3, W);
+    paint(s, 14.6, 11, 15.4, 11, (u, v, px, py) => (py === 22 ? hex('#D9E3F5') : null));
     board(s, { backplate: blue });
+  },
+
+  // 네온 그라데이션 3팬: 보라→분홍→주황 덮개에 홀로그램 무늬, 테두리를 따라 빛이 돈다
+  neon(s, G) {
+    const Pp = hex('#5B3BE0');
+    const M = hex('#E0409A');
+    const O = hex('#FF9A3C');
+    const grad = (u) => { const t = Math.min(1, Math.max(0, u / 39)); return t < 0.6 ? mix(Pp, M, t / 0.6) : mix(M, O, (t - 0.6) / 0.4); };
+    powerPlug(s, 33);
+    shroud(s, (u, v, px, py) => {
+      const base = dim(grad(u), 0.42);
+      const k = (px * 3 + py * 5 + s.f * 5) % 13;
+      if (k === 0) return lit(base, 0.4);
+      if (k === 1) return lit(base, 0.15);
+      return v < 10 ? lit(base, 0.08) : base;
+    }, { cut: 3, edge: (u, v) => ((((u + v - s.f * 10) % 40) + 40) % 40 < 2.5 ? K.white : lit(grad(u), 0.3)) });
+    for (const cx of [9.6, 21, 32.4]) fan(s, cx, 10.5, 5.6, { blades: 7, fill: 0.5, sweep: 0.3, ring: lit(grad(cx), 0.2), ringW: 0.6, hub: lit(grad(cx), 0.5), hubHi: K.white, hubR: 1.3, bladeC: K.dark2, bladeHi: K.gunHi, bladeLo: K.black });
+    board(s, { backplate: dim(Pp, 0.4) });
+  },
+
+  // 데이터센터 카드: 팬 없이 샴페인색 주름 방열판 통째, 위쪽 검은 판, 광택이 천천히 지나간다
+  a100(s, G) {
+    const cA = hex('#E5D3AE');
+    const cB = hex('#BFA77A');
+    const cC = hex('#8E7A55');
+    powerPlug(s, 33);
+    shroud(s, (u, v, px) => {
+      if (v < 6) {
+        if (inR(u, 5, 13) && v > 3.6 && v < 5.4) return hex('#2A2B30');
+        return v < 4 ? hex('#2E2F34') : hex('#1A1A1C');
+      }
+      let c = [cA, cB, cC][px % 3];
+      if (v > 15.5) c = dim(c, 0.25);
+      const band = (((u - s.f * 10 + (v - 6) * 0.8) % 40) + 40) % 40;
+      if (band < 3) c = lit(c, band < 1.5 ? 0.45 : 0.25);
+      return c;
+    }, { cut: 1, edge: hex('#5C4E36') });
+    paint(s, 36, 4, 36.4, 4.4, () => G); // 상태 LED
+    board(s, { backplate: hex('#1A1A1C') });
+  },
+
+  // 은색 X 프레임: 검은 덮개, 은색 X 틀, 끝에 흰 빛 띠
+  xSilver(s) {
+    xFrame(s, { A: hex('#9AA0AA'), B: hex('#E8EBEF'), body: [K.dark2, K.dark], strip: hex('#E8EBEF'), deluxe: false });
+  },
+
+  // 금색 X 프레임: 건메탈 덮개, 금 테두리 광택과 반짝임
+  xGold(s) {
+    xFrame(s, { A: hex('#C9A227'), B: hex('#F2D16B'), body: [K.gunHi, K.gun], strip: hex('#F2D16B'), deluxe: true });
   },
 };
 
-// 등급마다 쓸 모양. 등급 안에서 레벨이 오를 때마다 다음 모양으로 넘어간다.
-// 낮은 등급은 낡고 투박하게(GRIMY), 높은 등급은 화려하게.
-const VARIANTS = {
-  common: ['brownTriple', 'brownTwin', 'greenBlower', 'silverBlower'],
-  rare_g: ['swoosh', 'smoked', 'silverOct'],
-  rare: ['stripeBlower', 'rgbTwin', 'workstation'],
-  hero: ['trioRgb', 'triple', 'whiteRgb'],
-  legend: ['neon', 'bear'],
-  myth: ['xFrame'],
-};
-const GRIMY = new Set(['common']);
-const GRADE_FROM = { common: 0, rare_g: 5, rare: 10, hero: 15, legend: 18, myth: 20 };
-const GRADE_TO = { common: 4, rare_g: 9, rare: 14, hero: 17, legend: 19, myth: 20 };
-
-// ---------- 탄 카드 ----------
-function burn(s) {
-  for (let y = 0; y < FH; y++)
-    for (let x = 0; x < FW; x++) {
-      const c = s.get(x, y);
-      if (!c) continue;
-      const g = Math.round(c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11);
-      let v = Math.round(g * 0.75);
-      const dx = x - 21;
-      const dy = y - 10;
-      const d = Math.sqrt(dx * dx * 0.55 + dy * dy);
-      const n = ((x * 73856093) ^ (y * 19349663)) & 7;
-      if (d < 6 + (n % 3)) v = Math.round(v * 0.35);
-      else if (d < 10 && n < 3) v = Math.round(v * 0.5);
-      let col = [v, Math.round(v * 0.96), Math.round(v * 0.92), 255];
-      // 가운데 녹은 구멍 가장자리의 붉은 잔불
-      if (d >= 2.4 && d < 3.4 && n < 4 && inShroud(x, y)) col = hex(n < 2 ? '#C2410C' : '#7C2D12');
-      if (d < 2.4 && inShroud(x, y)) col = hex('#0A0A0B');
-      s.set(x, y, col);
-    }
+function xFrame(s, { A, B, body, strip, deluxe }) {
+  const gold = (u) => mix(A, B, Math.min(1, Math.max(0, u / 39)));
+  powerPlug(s);
+  const hole = (u, v, cx, dir) => {
+    const dx = u - cx;
+    const dy = v - 10;
+    return Math.max(Math.abs(dx) / 8, Math.abs(dy) / 6.2, (dx * dir + Math.abs(dy) * 0.95) / 9.3);
+  };
+  shroud(s, (u, v, px, py) => {
+    const h = Math.min(hole(u, v, 11.5, 1), hole(u, v, 30.5, -1));
+    if (h <= 1) return K.black;
+    if (h <= 1.14) return h < 1.04 ? dim(gold(u), 0.25) : v < 10 ? lit(gold(u), 0.3) : gold(u);
+    if (u >= 36.5 && inR(v, 6, 14)) return (rnd(v) + s.f) % 4 === 0 ? lit(strip, 0.6) : strip;
+    const c = v < 10 ? body[0] : body[1];
+    return py % 4 === 0 ? lit(c, 0.05) : c; // 헤어라인
+  }, { cut: 3, edge: dim(A, 0.55) });
+  for (const cx of [11.5, 30.5]) fan(s, cx, 10, 5.8, { hub: K.gun, hubHi: K.gunHi, accent: dim(A, 0.2), blades: 7, sweep: 0.35, bladeC: hex('#555A64') });
+  if (deluxe) {
+    for (let py = 6; py < 36; py++)
+      for (let px = 6; px < FW; px++) {
+        const c = s.get(px, py);
+        if (!c || c[0] < 150 || c[2] > 140) continue; // 금색 픽셀만
+        const band = (((U(px) + U(py) * 0.6 - s.f * 10) % 40) + 40) % 40;
+        if (band < 2.5) s.set(px, py, lit(c, band < 1.2 ? 0.75 : 0.45));
+      }
+    sparkle(s, [[5, 4], [35, 15], [21, 3.5], [27, 16]][s.f]);
+    sparkle(s, [[30, 2.5], [3.5, 16.5], [14, 16], [38, 5]][s.f], true);
+  }
+  board(s, { backplate: dim(A, 0.4) });
 }
 
-export function render(grade, { burned = false, variant = VARIANTS[grade][0] } = {}) {
+// 레벨마다 쓸 모양 (+0 ~ +20)
+const LEVELS = [
+  'brownTriple', 'brownTwin', 'greenBlower', 'silverBlower', 'eagle', // common +0~4
+  'swoosh', 'smoked', 'silverOct', 'rgbTwin', 'stripeBlower', // rare_g +5~9
+  'titan', 'workstation', 'triple', 'trioRgb', 'whiteRgb', // rare +10~14
+  'aeroWhite', 'bear', 'neon', // hero +15~17
+  'a100', 'xSilver', // legend +18~19
+  'xGold', // myth +20
+];
+const GRIMY = new Set(['common']); // 낡게 그릴 등급
+
+export function render(level, { burned = false } = {}) {
+  const grade = gradeOf(level);
   const frames = burned ? 1 : FRAMES;
   const s = new Sheet(frames);
   for (let f = 0; f < frames; f++) {
     s.f = f;
     bracket(s);
-    DESIGNS[variant](s, GRADE[grade]);
+    DESIGNS[LEVELS[level]](s, GRADE[grade]);
     if (GRIMY.has(grade)) grime(s);
     if (burned) burn(s);
   }
@@ -634,27 +723,23 @@ function png(w, h, rgba) {
 }
 
 // ---------- 실행 ----------
-const grades = Object.keys(VARIANTS);
 fs.mkdirSync(out, { recursive: true });
 for (const f of fs.readdirSync(out)) if (f.endsWith('.png')) fs.rmSync(path.join(out, f));
 const sprites = {};
 const entry = (src, burned) => ({ src, frameW: FW, frameH: FH, frames: burned ? 1 : FRAMES });
-for (const g of grades) {
-  for (const v of VARIANTS[g]) {
-    for (const burned of [false, true]) {
-      const sh = render(g, { burned, variant: v });
-      fs.writeFileSync(path.join(out, `${g}_${v}${burned ? '_burned' : ''}.png`), png(sh.width, sh.height, sh.data));
-    }
+for (let lv = 0; lv < LEVELS.length; lv++) {
+  const g = gradeOf(lv);
+  const base = `lv${String(lv).padStart(2, '0')}_${LEVELS[lv]}`;
+  for (const burned of [false, true]) {
+    const sh = render(lv, { burned });
+    fs.writeFileSync(path.join(out, `${base}${burned ? '_burned' : ''}.png`), png(sh.width, sh.height, sh.data));
   }
-  // 등급 키: 첫 모양 (레벨을 모르는 곳에서 쓰인다)
-  const v0 = VARIANTS[g][0];
-  sprites[g] = entry(`${g}_${v0}.png`, false);
-  sprites[`${g}:burned`] = entry(`${g}_${v0}_burned.png`, true);
-  // 레벨 키: 등급 안에서 레벨마다 모양을 돌린다
-  for (let lv = GRADE_FROM[g]; lv <= GRADE_TO[g]; lv++) {
-    const v = VARIANTS[g][(lv - GRADE_FROM[g]) % VARIANTS[g].length];
-    sprites[`lv${lv}`] = entry(`${g}_${v}.png`, false);
-    sprites[`lv${lv}:burned`] = entry(`${g}_${v}_burned.png`, true);
+  sprites[`lv${lv}`] = entry(`${base}.png`, false);
+  sprites[`lv${lv}:burned`] = entry(`${base}_burned.png`, true);
+  // 등급 키: 등급의 첫 레벨 그림 (레벨을 모르는 곳에서 쓰인다)
+  if (!sprites[g]) {
+    sprites[g] = entry(`${base}.png`, false);
+    sprites[`${g}:burned`] = entry(`${base}_burned.png`, true);
   }
 }
 const manifest = {
@@ -662,20 +747,21 @@ const manifest = {
   sprites,
 };
 fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-console.log('cards →', out);
+console.log(`cards (${FW}×${FH}) →`, out);
 
-// 미리보기: 모양마다 한 줄(4프레임 + 탄 카드), 8배 확대, 흰/검은 배경
+// 미리보기: 레벨마다 한 줄(4프레임 + 탄 카드), 4배 확대, 흰/검은 배경
 if (process.argv.includes('--preview')) {
-  const rows = grades.flatMap((g) => VARIANTS[g].map((v) => [g, v]));
-  const S = 8;
+  const Z = 4;
   const cols = FRAMES + 1;
-  const W = (FW + 4) * cols * S * 2;
-  const H = (FH + 4) * rows.length * S;
+  const gx = FW + 8;
+  const gy = FH + 8;
+  const W = gx * cols * Z * 2;
+  const H = gy * LEVELS.length * Z;
   const px = new Uint8ClampedArray(W * H * 4);
   for (let i = 0; i < W * H; i++) px.set(i % W < W / 2 ? [255, 255, 255, 255] : [24, 24, 27, 255], i * 4);
-  rows.forEach(([g, v], row) => {
-    const a = render(g, { variant: v });
-    const b = render(g, { burned: true, variant: v });
+  LEVELS.forEach((_, row) => {
+    const a = render(row);
+    const b = render(row, { burned: true });
     for (const half of [0, 1])
       for (let col = 0; col < cols; col++) {
         const sh = col < FRAMES ? a : b;
@@ -684,10 +770,10 @@ if (process.argv.includes('--preview')) {
           for (let x = 0; x < FW; x++) {
             const si = (y * sh.width + fx * FW + x) * 4;
             if (!sh.data[si + 3]) continue;
-            const ox = half * (W / 2) + (col * (FW + 4) + 2) * S;
-            const oy = (row * (FH + 4) + 2) * S;
-            for (let dy = 0; dy < S; dy++)
-              for (let dx = 0; dx < S; dx++) px.set(sh.data.subarray(si, si + 4), ((oy + y * S + dy) * W + ox + x * S + dx) * 4);
+            const ox = half * (W / 2) + (col * gx + 4) * Z;
+            const oy = (row * gy + 4) * Z;
+            for (let dy = 0; dy < Z; dy++)
+              for (let dx = 0; dx < Z; dx++) px.set(sh.data.subarray(si, si + 4), ((oy + y * Z + dy) * W + ox + x * Z + dx) * 4);
           }
       }
   });

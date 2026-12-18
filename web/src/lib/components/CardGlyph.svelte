@@ -45,6 +45,7 @@
 >
   <div
     class="sprite"
+    class:smooth={scale < 1}
     style:background-image="url({sp.src})"
     style:background-size="{sp.frameW * sp.frames * scale}px {height}px"
     style:--frames={sp.frames}
@@ -71,6 +72,10 @@
     animation-name: fan;
     animation-timing-function: steps(var(--frames));
     animation-iteration-count: infinite;
+  }
+  /* 원본보다 작게 그릴 때는 픽셀을 건너뛰지 않게 부드럽게 줄인다 */
+  .smooth {
+    image-rendering: auto;
   }
   @keyframes fan {
     from {

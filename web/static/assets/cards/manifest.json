@@ -1,328 +1,328 @@
 {
   "_comment": "web/scripts/gen-cards.mjs 가 만든 파일입니다. 그림을 고치려면 스크립트를 고치고 다시 실행하세요. 형식은 README의 \"카드 도트 이미지 넣기\" 절을 보세요.",
   "sprites": {
-    "common": {
-      "src": "common_brownTriple.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 4
-    },
-    "common:burned": {
-      "src": "common_brownTriple_burned.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 1
-    },
     "lv0": {
-      "src": "common_brownTriple.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv00_brownTriple.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv0:burned": {
-      "src": "common_brownTriple_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv00_brownTriple_burned.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 1
+    },
+    "common": {
+      "src": "lv00_brownTriple.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 4
+    },
+    "common:burned": {
+      "src": "lv00_brownTriple_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv1": {
-      "src": "common_brownTwin.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv01_brownTwin.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv1:burned": {
-      "src": "common_brownTwin_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv01_brownTwin_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv2": {
-      "src": "common_greenBlower.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv02_greenBlower.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv2:burned": {
-      "src": "common_greenBlower_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv02_greenBlower_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv3": {
-      "src": "common_silverBlower.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv03_silverBlower.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv3:burned": {
-      "src": "common_silverBlower_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv03_silverBlower_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv4": {
-      "src": "common_brownTriple.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv04_eagle.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv4:burned": {
-      "src": "common_brownTriple_burned.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 1
-    },
-    "rare_g": {
-      "src": "rare_g_swoosh.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 4
-    },
-    "rare_g:burned": {
-      "src": "rare_g_swoosh_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv04_eagle_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv5": {
-      "src": "rare_g_swoosh.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv05_swoosh.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv5:burned": {
-      "src": "rare_g_swoosh_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv05_swoosh_burned.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 1
+    },
+    "rare_g": {
+      "src": "lv05_swoosh.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 4
+    },
+    "rare_g:burned": {
+      "src": "lv05_swoosh_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv6": {
-      "src": "rare_g_smoked.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv06_smoked.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv6:burned": {
-      "src": "rare_g_smoked_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv06_smoked_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv7": {
-      "src": "rare_g_silverOct.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv07_silverOct.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv7:burned": {
-      "src": "rare_g_silverOct_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv07_silverOct_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv8": {
-      "src": "rare_g_swoosh.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv08_rgbTwin.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv8:burned": {
-      "src": "rare_g_swoosh_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv08_rgbTwin_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv9": {
-      "src": "rare_g_smoked.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv09_stripeBlower.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv9:burned": {
-      "src": "rare_g_smoked_burned.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 1
-    },
-    "rare": {
-      "src": "rare_stripeBlower.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 4
-    },
-    "rare:burned": {
-      "src": "rare_stripeBlower_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv09_stripeBlower_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv10": {
-      "src": "rare_stripeBlower.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv10_titan.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv10:burned": {
-      "src": "rare_stripeBlower_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv10_titan_burned.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 1
+    },
+    "rare": {
+      "src": "lv10_titan.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 4
+    },
+    "rare:burned": {
+      "src": "lv10_titan_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv11": {
-      "src": "rare_rgbTwin.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv11_workstation.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv11:burned": {
-      "src": "rare_rgbTwin_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv11_workstation_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv12": {
-      "src": "rare_workstation.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv12_triple.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv12:burned": {
-      "src": "rare_workstation_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv12_triple_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv13": {
-      "src": "rare_stripeBlower.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv13_trioRgb.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv13:burned": {
-      "src": "rare_stripeBlower_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv13_trioRgb_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv14": {
-      "src": "rare_rgbTwin.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv14_whiteRgb.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv14:burned": {
-      "src": "rare_rgbTwin_burned.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 1
-    },
-    "hero": {
-      "src": "hero_trioRgb.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 4
-    },
-    "hero:burned": {
-      "src": "hero_trioRgb_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv14_whiteRgb_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv15": {
-      "src": "hero_trioRgb.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv15_aeroWhite.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv15:burned": {
-      "src": "hero_trioRgb_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv15_aeroWhite_burned.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 1
+    },
+    "hero": {
+      "src": "lv15_aeroWhite.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 4
+    },
+    "hero:burned": {
+      "src": "lv15_aeroWhite_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv16": {
-      "src": "hero_triple.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv16_bear.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv16:burned": {
-      "src": "hero_triple_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv16_bear_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv17": {
-      "src": "hero_whiteRgb.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv17_neon.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv17:burned": {
-      "src": "hero_whiteRgb_burned.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 1
-    },
-    "legend": {
-      "src": "legend_neon.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 4
-    },
-    "legend:burned": {
-      "src": "legend_neon_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv17_neon_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv18": {
-      "src": "legend_neon.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv18_a100.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv18:burned": {
-      "src": "legend_neon_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv18_a100_burned.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 1
+    },
+    "legend": {
+      "src": "lv18_a100.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 4
+    },
+    "legend:burned": {
+      "src": "lv18_a100_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv19": {
-      "src": "legend_bear.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv19_xSilver.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv19:burned": {
-      "src": "legend_bear_burned.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 1
-    },
-    "myth": {
-      "src": "myth_xFrame.png",
-      "frameW": 40,
-      "frameH": 24,
-      "frames": 4
-    },
-    "myth:burned": {
-      "src": "myth_xFrame_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv19_xSilver_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     },
     "lv20": {
-      "src": "myth_xFrame.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv20_xGold.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 4
     },
     "lv20:burned": {
-      "src": "myth_xFrame_burned.png",
-      "frameW": 40,
-      "frameH": 24,
+      "src": "lv20_xGold_burned.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 1
+    },
+    "myth": {
+      "src": "lv20_xGold.png",
+      "frameW": 80,
+      "frameH": 48,
+      "frames": 4
+    },
+    "myth:burned": {
+      "src": "lv20_xGold_burned.png",
+      "frameW": 80,
+      "frameH": 48,
       "frames": 1
     }
   }
