@@ -144,8 +144,8 @@ function powerPlug(s, x0 = 31) {
 
 /** 팬 */
 function fan(s, cx, cy, r, o = {}) {
-  const { blades = 7, ring, ringLo, ringW = 0.9, hub = K.hub, hubHi = K.hubHi, accent, bladeC = K.blade, bladeHi = K.bladeHi, bladeLo = K.bladeLo, gap = K.gap, sweep = 0.18, fill = 0.42, hubR, still = false, spec = true } = o;
-  const f = still ? 0 : s.f;
+  const { blades = 7, ring, ringLo, ringW = 0.9, hub = K.hub, hubHi = K.hubHi, accent, bladeC = K.blade, bladeHi = K.bladeHi, bladeLo = K.bladeLo, gap = K.gap, sweep = 0.18, fill = 0.42, hubR, still = false, spec = true, frameOf, missing } = o;
+  const f = still ? 0 : frameOf ? frameOf(s.f) : s.f;
   const gapAt = (a, d) => (typeof gap === 'function' ? gap(a, d) : gap);
   const hr = hubR ?? Math.max(1.1, r * 0.26);
   paint(s, cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1, (u, v) => {
@@ -161,6 +161,7 @@ function fan(s, cx, cy, r, o = {}) {
       if (spec && Math.hypot(dx + hr * 0.35, dy + hr * 0.35) < hr * 0.35) return lit(hubHi, 0.5); // 허브 광택
       return d < hr * 0.6 ? hubHi : d > hr - P * 1.1 ? dim(hub, 0.3) : hub;
     }
+    if (missing && a >= missing[0] && a < missing[1]) return gapAt(a, d); // 부러진 날개
     const t = (((a * blades + d * sweep + f / FRAMES) % 1) + 1) % 1;
     if (t < fill) return t < 0.1 ? bladeHi : bladeC;
     if (t < fill + 0.07) return bladeLo;
@@ -244,13 +245,19 @@ const oct = (u, v, cx, k = 0.72) => {
 
 // ---------- 모양 ----------
 const DESIGNS = {
-  // DIY 갈색 3팬: 베이지 사각 틀, 케이블타이, 짝 안 맞는 고장 난 회색 팬
+  // 고장 난 DIY 3팬: 첫 팬은 덜덜 흔들리고, 둘째 팬은 걸려서 앞뒤로 떨고, 셋째 팬은 날개가 부러진 채 멈춰 내려앉았다.
+  // 틀 모서리가 깨지고, 청테이프로 땜질하고, 전선이 늘어지고, 연기가 나고, 빨간 경고등이 깜빡인다.
   brownTriple(s, G) {
     const beige = hex('#E6D2B0');
     const beigeLo = hex('#BFA987');
     const blade = hex('#8E5544');
+    const f = s.f;
     powerPlug(s, 33);
     shroud(s, (u, v) => {
+      // 깨져 나간 오른쪽 위 모서리 (들쭉날쭉)
+      const jag = (u - 34) * 0.9 + (6.5 - v) - (Math.floor(u * 2) % 2) * 0.5;
+      if (u > 34 && v < 6.5 && jag > 1.2) return null;
+      if (u > 34 && v < 6.5 && jag > 0.6) return hex('#6E604A'); // 깨진 단면
       const cell = u < 14.5 ? 9 : u < 26.5 ? 21 : 33;
       const dx = Math.abs(u - cell);
       const dy = Math.abs(v - 10);
@@ -259,16 +266,45 @@ const DESIGNS = {
       if (v < 4.5) return beige;
       return beigeLo;
     }, { cut: 1, edge: hex('#8C7A5E') });
-    for (const cx of [9, 21]) fan(s, cx, 10, 5.6, { blades: 9, fill: 0.55, sweep: 0.3, hub: blade, hubHi: hex('#B06E5A'), accent: G, bladeC: blade, bladeHi: hex('#B06E5A'), bladeLo: hex('#6A3D31'), gap: hex('#3A3F45'), hubR: 1.8 });
-    fan(s, 33, 10.5, 5.3, { still: true, blades: 5, fill: 0.5, sweep: 0.1, hub: K.gun, hubHi: K.blade, bladeC: hex('#6B6F75'), bladeHi: hex('#80848A'), bladeLo: hex('#4D5055'), gap: hex('#2A2D31'), hubR: 1.4 });
-    // 케이블타이 (검은 띠 + 남은 꼬리)
-    for (const x of [14.75, 26.75]) {
-      paint(s, x - 0.5, 2, x + 0.5, 3.5, () => K.black);
-      paint(s, x - 0.5, 16.5, x + 0.5, 18, () => K.black);
+    const brown = { blades: 9, fill: 0.55, sweep: 0.3, hub: blade, hubHi: hex('#B06E5A'), accent: G, bladeC: blade, bladeHi: hex('#B06E5A'), bladeLo: hex('#6A3D31'), gap: hex('#3A3F45'), hubR: 1.8 };
+    fan(s, 9 + [0, 0.5, 0, -0.5][f], 10 + [0, -0.5, 0.5, 0][f], 5.5, brown); // 덜덜 흔들림
+    fan(s, 21, 10, 5.5, { ...brown, frameOf: (k) => [0, 1, 0, 1][k] }); // 걸려서 앞뒤로 떪
+    // 셋째 팬: 짝 안 맞는 회색, 날개 하나 부러짐, 멈춘 채 아래로 처짐
+    fan(s, 33.4, 11.2, 5.2, { still: true, blades: 5, fill: 0.5, sweep: 0.1, hub: K.gun, hubHi: K.blade, bladeC: hex('#6B6F75'), bladeHi: hex('#80848A'), bladeLo: hex('#4D5055'), gap: hex('#202226'), hubR: 1.4, missing: [0.58, 0.82] });
+    paint(s, 29, 7, 37, 15, (u, v) => (Math.abs(v - (8 + (u - 29) * 0.75)) < 0.28 && Math.hypot(u - 33.4, v - 11.2) < 5.2 ? K.black : null)); // 금
+    if (f % 2) { // 스파크
+      dot(s, 34, 10.6, 0.6, hex('#FFB020'), K.white);
+      for (const [dx, dy] of [[1, -1], [-1, -1], [1.2, 0.6]]) paint(s, 34 + dx, 10.6 + dy, 34 + dx, 10.6 + dy, (u, v, px, py) => (px % 2 === 0 && py % 2 === 0 ? hex('#FFE066') : null));
     }
+    // 청테이프 땜질 (팬 둘째와 셋째 사이 위쪽)
+    paint(s, 23, 2, 31, 7, (u, v, px) => {
+      const c = 2.6 + (u - 23) * 0.5;
+      if (Math.abs(v - c) > 0.95) return null;
+      if ((u < 23.6 || u > 30.4) && (px + Math.floor(v * 2)) % 2) return null; // 찢긴 끝
+      return px % 3 === 0 ? hex('#8C9096') : hex('#A9ADB3');
+    });
+    // 케이블타이
+    for (const x of [14.75, 26.75]) paint(s, x - 0.5, 16.5, x + 0.5, 18, () => K.black);
+    paint(s, 14.25, 2, 15.25, 3.5, () => K.black);
     paint(s, 15.2, 0.6, 15.4, 1.5, () => K.dark2);
     paint(s, 27.2, 18.5, 27.4, 20, () => K.dark2);
+    // 늘어진 전선 (빨강·검정): 전원 단자에서 깨진 모서리 너머로 축 처진다
+    for (const [col, off] of [[hex('#C8352E'), 0], [K.black, 0.5]])
+      paint(s, 33, 2, 39.4, 13, (u, v) => {
+        const t = u - 33.5 - off;
+        if (t < 0) return null;
+        const yy = 2.6 + off * 0.3 + t * t * 0.32;
+        return Math.abs(v - yy) < 0.3 && yy < 12.5 ? col : null;
+      });
+    // 연기 (위로 올라가며 옅어짐)
+    const smoke = [[29, 1.6], [28.6, 1.0], [29.4, 0.5], [29, 0.0]];
+    for (let i = 0; i < 2; i++) {
+      const [x, y] = smoke[(f + i * 2) % 4];
+      dot(s, x, y + 0.7, 1.05 - i * 0.25, mix(hex('#9A9A9A'), hex('#DADADA'), i * 0.6), hex('#BDBDBD'));
+    }
     board(s, { backplate: K.black });
+    // 빨간 경고등 깜빡임
+    paint(s, 5, 18, 5.4, 18.4, () => (f % 2 ? hex('#4A1210') : hex('#FF3B30')));
   },
 
   // 갈색 2팬: 짙은 갈색 덮개, 베이지 팔각 링, 갈색 날개, 가운데 금속 V
