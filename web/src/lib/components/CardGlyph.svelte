@@ -22,7 +22,7 @@
   } = $props();
 
   const grade = $derived(gradeOf(level).id);
-  const sp = $derived((version.v, sprite(grade, burned)));
+  const sp = $derived((version.v, sprite(grade, burned, level)));
   const scale = $derived(width / sp.frameW);
   const height = $derived(Math.round(sp.frameH * scale));
   const color = $derived(gradeColor(level));

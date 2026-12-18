@@ -1,5 +1,5 @@
 // 등급별 스프라이트 시트(팬 4프레임)를 data URL로 만든다. static/assets/cards/manifest.json에
-// 이미지가 등록돼 있으면 그쪽을 쓴다.
+// 이미지가 등록돼 있으면 그쪽을 쓴다. 레벨 키(lv7, lv7:burned)가 등급 키(rare_g)보다 먼저다.
 import { renderSheet, FRAME_W, FRAME_H, FRAMES } from './gpuArt.js';
 
 export interface Sprite {
@@ -32,9 +32,13 @@ export async function loadCustomSprites() {
 }
 export const version = $state({ v: 0 });
 
-export function sprite(grade: string, burned = false): Sprite {
+export function sprite(grade: string, burned = false, level?: number): Sprite {
   const key = grade + (burned ? ':burned' : '');
-  const c = custom[key] ?? (burned ? undefined : custom[grade]);
+  const lv = level === undefined ? undefined : 'lv' + level;
+  const c =
+    (lv && custom[lv + (burned ? ':burned' : '')]) ??
+    custom[key] ??
+    (burned ? undefined : custom[grade]);
   if (c) return c;
   let s = cache.get(key);
   if (s) return s;

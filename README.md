@@ -198,7 +198,8 @@ web/      SvelteKit 2 + Svelte 5 (정적 SPA, adapter-static), PWA
 ```
 
 - 키: 등급 `common`(+0~4) · `rare_g`(+5~9) · `rare`(+10~14) · `hero`(+15~17) · `legend`(+18~19) · `myth`(+20), 탄 카드는 `등급:burned`.
+- 레벨마다 다른 그림을 쓰려면 레벨 키 `lv0` ~ `lv20` (탄 카드는 `lv7:burned`)를 등록합니다. 레벨 키가 있으면 등급 키보다 먼저 쓰입니다.
 - 한 장의 PNG에 프레임을 **가로로** 이어 붙입니다 (팬 회전 애니메이션). `frames: 1` 이면 정지 그림.
 - 등록하지 않은 등급은 기본 그림을 씁니다. 다시 빌드(`npm run build`)하면 반영됩니다.
 - 기본 그림 미리 보기: `node web/scripts/gen-icons.mjs --preview preview.png`
-- 지금 들어 있는 등급별 그림은 `web/scripts/gen-cards.mjs` 가 만든 것입니다. 고치려면 스크립트를 고치고 `node web/scripts/gen-cards.mjs --preview preview.png` 로 PNG와 `manifest.json` 을 다시 만듭니다.
+- 지금 들어 있는 그림은 `web/scripts/gen-cards.mjs` 가 만든 것입니다. 등급마다 모양이 2개씩 있고(+20은 1개) 등급 안에서 레벨마다 번갈아 나옵니다. 어떤 모양을 어느 등급에 쓸지는 스크립트의 `VARIANTS` 에서 정합니다. 고치려면 스크립트를 고치고 `node web/scripts/gen-cards.mjs --preview preview.png` 로 PNG와 `manifest.json` 을 다시 만듭니다.
